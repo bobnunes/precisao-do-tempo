@@ -1,10 +1,10 @@
 // Nimbus: guarda as telas no celular para o app abrir na hora, mesmo sem internet.
 // Os dados do tempo não passam por aqui: o app.js já guarda a última previsão no próprio aparelho.
 // A cada versão publicada, VERSAO muda junto com o app.js (o nome do cache novo descarta o antigo).
-const VERSAO = "0.10.0";
+const VERSAO = "0.10.1";
 const CACHE = `nimbus-${VERSAO}`;
 const FUNDOS = ["dia", "noite"].flatMap((p) =>
-  ["ensolarado", "parcial", "nublado", "chuvoso", "chuva-forte", "tempestade", "neblina"].map((c) => `fundos/${p}-${c}.webp`));
+  ["ensolarado", "parcial", "nublado", "chuvoso", "chuva-forte", "tempestade", "granizo", "neblina"].map((c) => `fundos/${p}-${c}.webp`));
 const ESSENCIAIS = [
   "./", `app.js?v=${VERSAO}`, `extras.js?v=${VERSAO}`, `radar.js?v=${VERSAO}`, `style.css?v=${VERSAO}`,
   "data/municipios.json", "vendor/leaflet/leaflet.js", "vendor/leaflet/leaflet.css", ...FUNDOS,

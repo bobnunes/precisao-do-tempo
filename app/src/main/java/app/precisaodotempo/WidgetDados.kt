@@ -180,7 +180,8 @@ object WidgetDados {
     fun cenario(resumo: String): String {
         val t = resumo.lowercase()
         val regras = listOf(
-            Regex("granizo|trovoada") to "tempestade",
+            Regex("granizo") to "granizo",
+            Regex("trovoada") to "tempestade",
             Regex("neve|nevoeiro|n[eé]voa") to "neblina",
             Regex("pancada") to "chuva_forte",
             Regex("chuv") to "chuvoso",

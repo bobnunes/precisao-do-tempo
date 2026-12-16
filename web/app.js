@@ -1,6 +1,6 @@
 "use strict";
 
-const VERSAO = "0.10.0";
+const VERSAO = "0.10.1";
 const INMET = "https://apiprevmet3.inmet.gov.br";
 const NOMINATIM = "https://nominatim.openstreetmap.org/reverse";
 // Chuva em mm por hora: o INMET não publica esse dado por município, então vem do Open-Meteo.
@@ -203,9 +203,10 @@ const ABREV = (s) => (s || "").split("-")[0].slice(0, 3);
 
 // ---------- plano de fundo que segue a previsão ----------
 // Cada descrição do INMET cai em um cenário; a ordem importa (o mais forte vence).
-// Enquanto não há imagem própria, granizo usa tempestade; névoa seca, neve usam neblina; geada usa céu limpo.
+// Granizo tem imagem própria; trovoada usa tempestade; névoa seca, neve usam neblina; geada usa céu limpo.
 const CENARIOS = [
-  [/granizo|trovoada/, "tempestade"],
+  [/granizo/, "granizo"],
+  [/trovoada/, "tempestade"],
   [/neve|nevoeiro|n[eé]voa/, "neblina"],
   [/pancada/, "chuva-forte"],
   [/chuv/, "chuvoso"],                         // chuva, chuvisco, chuva isolada, possibilidade de chuva
