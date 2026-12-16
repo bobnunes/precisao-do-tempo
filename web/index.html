@@ -5,14 +5,14 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#05070d">
   <title>Precisão do Tempo</title>
-  <link rel="stylesheet" href="style.css?v=0.4.0">
+  <link rel="stylesheet" href="style.css?v=0.5.0">
 </head>
 <body>
   <header class="topo">
-    <button id="btn-cidade" class="cidade" aria-label="Trocar cidade">
+    <h1 class="titulo-cidade"><button id="btn-cidade" class="cidade" title="Trocar cidade">
       <span id="nome-cidade">Escolha uma cidade</span>
       <svg class="ico seta" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>
-    </button>
+    </button></h1>
     <div class="acoes">
       <button id="btn-gps" class="icone" title="Usar minha localização" aria-label="Usar minha localização"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s-7-6.2-7-11a7 7 0 0 1 14 0c0 4.8-7 11-7 11z"/><circle cx="12" cy="10" r="2.5"/></svg></button>
       <button id="btn-fav" class="icone" title="Favoritar" aria-label="Favoritar cidade"><svg class="ico estrela" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5l2.6 5.4 5.9.8-4.3 4.1 1 5.8L12 16.8l-5.2 2.8 1-5.8-4.3-4.1 5.9-.8z"/></svg></button>
@@ -23,17 +23,19 @@
 
   <main>
     <p id="status" class="status" role="status"></p>
-    <section id="capa" aria-label="Resumo"></section>
-    <section id="avisos" aria-label="Avisos meteorológicos"></section>
-    <section id="hoje" aria-label="Hoje"></section>
+    <section id="agora" aria-label="Previsão de agora"></section>
+    <section id="hoje" aria-label="Ao longo do dia"></section>
     <section id="chuva" aria-label="Chuva por horário"></section>
+    <section id="avisos" aria-label="Avisos meteorológicos"></section>
     <section id="dias" aria-label="Próximos dias"></section>
+    <section id="temperatura" aria-label="Temperatura hoje"></section>
+    <section id="aneis" aria-label="Chance de chuva e umidade"></section>
     <section id="detalhes" aria-label="Detalhes de hoje"></section>
   </main>
 
   <footer class="rodape">
     Dados: <a href="https://portal.inmet.gov.br" target="_blank" rel="noopener">INMET</a> e
-    <a href="https://open-meteo.com" target="_blank" rel="noopener">Open-Meteo</a> (chuva por hora) ·
+    <a href="https://open-meteo.com" target="_blank" rel="noopener">Open-Meteo</a> (chuva e temperatura por hora) ·
     <span id="atualizado"></span> · <span id="versao"></span>
   </footer>
 
@@ -45,6 +47,6 @@
     </form>
   </dialog>
 
-  <script src="app.js?v=0.4.0"></script>
+  <script src="app.js?v=0.5.0"></script>
 </body>
 </html>

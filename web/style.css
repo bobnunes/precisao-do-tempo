@@ -37,20 +37,20 @@ button { font: inherit; color: inherit; cursor: pointer; }
 
 /* Topo */
 .topo {
-  position: sticky; top: 0; z-index: 2;
+  position: relative; z-index: 2;
   display: flex; align-items: center; justify-content: space-between;
   padding: calc(12px + env(safe-area-inset-top)) 16px 12px;
-  background: rgba(5, 8, 16, .72);
-  backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px);
-  border-bottom: 1px solid var(--borda);
+  padding-top: calc(18px + env(safe-area-inset-top));
 }
 .cidade {
   background: none; border: 0; color: var(--texto);
   font-size: 1.3rem; font-weight: 600; letter-spacing: -.01em; text-align: left; padding: 4px 0;
 }
-.cidade { display: inline-flex; align-items: center; gap: 6px; font-size: 1.05rem; padding: 8px 14px; border-radius: 999px;
-  background: rgba(255,255,255,.04); border: 1px solid var(--borda); }
-.seta { width: 16px; height: 16px; color: var(--primaria); }
+.titulo-cidade { margin: 0; font-size: inherit; font-weight: inherit; min-width: 0; }
+.cidade { display: inline-flex; align-items: baseline; gap: 8px; padding: 0; max-width: 100%; }
+#nome-cidade { font-size: 2rem; font-weight: 700; letter-spacing: -.025em; line-height: 1.1; overflow-wrap: anywhere; }
+#nome-cidade small { font-size: .95rem; font-weight: 500; color: var(--suave); margin-left: 2px; letter-spacing: 0; }
+.seta { flex: none; width: 20px; height: 20px; color: var(--primaria); align-self: center; }
 .ico { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 .icone { display: grid; place-items: center; color: #9cc2ff; }
 .icone.ligado { color: #ffd166; }
@@ -75,6 +75,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
 
 main { padding: 12px 16px; max-width: 640px; margin: 0 auto; }
 .status { color: var(--suave); margin: 4px 0 10px; min-height: 1.2em; font-size: .9rem; }
+.status:empty { display: none; }
 .status.erro { color: #ff7a7a; }
 
 /* Cartões de vidro */
@@ -275,3 +276,21 @@ h2 { display: none; }
 .bloco-ico .ico { width: 22px; height: 22px; }
 .bloco strong { font-size: .88rem; font-weight: 600; margin-top: 2px; }
 .bloco small { font-size: .7rem; color: var(--suave); }
+
+/* ===== v0.5.0: previsão de agora solta no topo ===== */
+.agora-solto { padding: 4px 2px 18px; }
+.agora-solto .agora-data { font-size: .95rem; font-weight: 600; color: var(--texto); }
+.agora-solto .agora-periodo { color: var(--suave); font-weight: 400; margin-left: 6px; }
+.agora-solto .agora-meio { display: flex; align-items: center; gap: 10px; margin: 10px 0 6px; }
+.agora-solto .agora-meio img { width: 78px; height: 78px; filter: drop-shadow(0 0 18px rgba(255,180,80,.4)); }
+.agora-solto .agora-temp { font-size: 4.2rem; font-weight: 200; letter-spacing: -.05em; line-height: 1;
+  text-shadow: 0 0 30px rgba(79,141,255,.45); }
+.agora-solto .agora-resumo { color: #b6c2dc; font-size: .95rem; line-height: 1.4; min-height: 0; max-width: 30ch; }
+.agora-solto .agora-mm { display: flex; gap: 18px; font-size: .9rem; color: var(--suave); margin-top: 10px; }
+.agora-solto .agora-mm strong { color: var(--texto); font-weight: 600; }
+.anel.anel-quente { background: conic-gradient(from 200deg, #ff9a4d, #ff5e7e calc(var(--p) * 1%), rgba(255,255,255,.07) 0);
+  filter: drop-shadow(0 0 10px rgba(255,120,80,.45)); }
+.blocos { grid-template-columns: repeat(var(--colunas, 3), 1fr); }
+.onda { width: 100%; margin: 0; height: auto; }
+.onda .eixo-onda { fill: var(--suave); font-size: 9px; }
+.cartao .fonte { margin-top: 8px; font-size: .74rem; color: var(--suave); }
