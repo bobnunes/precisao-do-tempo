@@ -6,7 +6,12 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
+import android.provider.Settings
+import android.util.Base64
+import androidx.core.content.FileProvider
+import java.io.File
 import android.webkit.GeolocationPermissions
 import android.webkit.JavascriptInterface
 import android.webkit.WebChromeClient
@@ -36,6 +41,50 @@ class MainActivity : ComponentActivity() {
     ) { concedida ->
         pedidoGps?.let { (origem, callback) -> callback.invoke(origem, concedida, false) }
         pedidoGps = null
+    }
+
+    /** Pedido de permissão para notificar (Android 13+); a resposta volta para as telas. */
+    private val pedirNotificacao = registerForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { avisarTelasPermissao() }
+
+    private fun avisarTelasPermissao() {
+        web.evaluateJavascript("window.aoMudarPermissaoNotificacoes && aoMudarPermissaoNotificacoes()", null)
+    }
+
+    /** Pede a permissão; se o Android já não mostra o pedido (negado duas vezes), abre os ajustes do app. */
+    fun pedirPermissaoNotificacoes() = runOnUiThread {
+        val prefs = getSharedPreferences("pdt", MODE_PRIVATE)
+        val pedidos = prefs.getInt("notif_pedidos", 0)
+        val semPermissao = Build.VERSION.SDK_INT >= 33 &&
+            ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        if (semPermissao && pedidos < 2) {
+            prefs.edit().putInt("notif_pedidos", pedidos + 1).apply()
+            pedirNotificacao.launch(Manifest.permission.POST_NOTIFICATIONS)
+        } else {
+            startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, packageName))
+        }
+    }
+
+    /** Recebe a imagem gerada pelas telas (data URL) e abre o menu de compartilhar do Android. */
+    fun compartilharImagem(dataUrl: String, texto: String) {
+        val bytes = Base64.decode(dataUrl.substringAfter("base64,"), Base64.DEFAULT)
+        val pasta = File(cacheDir, "compartilhar").apply { mkdirs() }
+        val arq = File(pasta, "previsao-nimbus.png").apply { writeBytes(bytes) }
+        val uri = FileProvider.getUriForFile(this, "$packageName.arquivos", arq)
+        val envio = Intent(Intent.ACTION_SEND).apply {
+            type = "image/png"
+            putExtra(Intent.EXTRA_STREAM, uri)
+            putExtra(Intent.EXTRA_TEXT, texto)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        runOnUiThread { startActivity(Intent.createChooser(envio, "Compartilhar a previsão")) }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        // Voltando dos ajustes do Android, as telas mostram se a permissão mudou.
+        if (::web.isInitialized) avisarTelasPermissao()
     }
 
     @SuppressLint("SetJavaScriptEnabled")
@@ -94,6 +143,16 @@ class MainActivity : ComponentActivity() {
 
         if (savedInstanceState != null) web.restoreState(savedInstanceState)
         else web.loadUrl(BuildConfig.APP_URL)
+
+        // Notificações (1.3.0): canais, verificações em segundo plano e, na primeira vez, o pedido de permissão.
+        Notificacoes.criarCanais(this)
+        Notificacoes.agendar(this)
+        val prefs = getSharedPreferences("pdt", MODE_PRIVATE)
+        if (Build.VERSION.SDK_INT >= 33 && !prefs.getBoolean("notif_pediu_inicio", false) &&
+            ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+            prefs.edit().putBoolean("notif_pediu_inicio", true).putInt("notif_pedidos", 1).apply()
+            pedirNotificacao.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
@@ -103,7 +162,8 @@ class MainActivity : ComponentActivity() {
 }
 
 /** Funções que as telas web chamam como window.Android.xxx(). */
-class PonteAndroid(private val contexto: Context) {
+class PonteAndroid(private val atividade: MainActivity) {
+    private val contexto: Context = atividade.applicationContext
 
     /** As telas mandam as favoritas; a verificação de avisos em segundo plano (Fase 3) lê daqui. */
     @JavascriptInterface
@@ -121,6 +181,31 @@ class PonteAndroid(private val contexto: Context) {
         WidgetDados.salvar(contexto, cidadeJson, previsaoJson)
         NimbusWidget.desenharTodos(contexto)
     }
+
+    /** Coordenadas da cidade aberta, para o aviso de chuva chegando. */
+    @JavascriptInterface
+    fun salvarLocal(lat: Double, lon: Double) = Notificacoes.salvarLocal(contexto, lat, lon)
+
+    @JavascriptInterface
+    fun lerNotificacoes(): String = Notificacoes.estadoJson(contexto)
+
+    @JavascriptInterface
+    fun configurarNotificacoes(json: String) {
+        Notificacoes.salvarConfig(contexto, json)
+        val c = Notificacoes.config(contexto)
+        if ((c.alertas || c.chuva || c.manha) && !Notificacoes.permitido(contexto)) atividade.pedirPermissaoNotificacoes()
+    }
+
+    @JavascriptInterface
+    fun pedirPermissaoNotificacoes() = atividade.pedirPermissaoNotificacoes()
+
+    @JavascriptInterface
+    fun notificacaoTeste() {
+        if (Notificacoes.permitido(contexto)) Notificacoes.teste(contexto) else atividade.pedirPermissaoNotificacoes()
+    }
+
+    @JavascriptInterface
+    fun compartilharImagem(dataUrl: String, texto: String) = atividade.compartilharImagem(dataUrl, texto)
 
     /** Avisos do INMET que atingem a cidade (já filtrados pelas telas). */
     @JavascriptInterface

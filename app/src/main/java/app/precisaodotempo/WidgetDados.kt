@@ -87,7 +87,7 @@ object WidgetDados {
                     val a = lista.getJSONObject(i)
                     if (!vistos.add(a.optString("codigo"))) continue
                     if (a.optString("geocodes").split(",").none { it.trim() == id }) continue
-                    saida.put(JSONObject()
+                    saida.put(JSONObject().put("codigo", a.optString("codigo"))
                         .put("descricao", a.optString("descricao")).put("severidade", a.optString("severidade"))
                         .put("nivel", a.optString("id_severidade")).put("cor", a.optString("aviso_cor"))
                         .put("inicio", a.optString("inicio")).put("fim", a.optString("fim")))
@@ -102,6 +102,8 @@ object WidgetDados {
      * O próximo alerta importante, um só: entre os que não terminaram, se algum já está valendo,
      * o mais grave deles; senão, o que começa primeiro.
      */
+    fun proximoAlertaTexto(json: String?): String? = proximoAlerta(json)?.texto
+
     private fun proximoAlerta(json: String?): Alerta? {
         val lista = runCatching { JSONArray(json ?: return null) }.getOrNull() ?: return null
         val agora = LocalDateTime.now(FUSO)

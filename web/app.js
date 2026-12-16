@@ -1,6 +1,6 @@
 "use strict";
 
-const VERSAO = "0.9.1";
+const VERSAO = "0.10.0";
 const INMET = "https://apiprevmet3.inmet.gov.br";
 const NOMINATIM = "https://nominatim.openstreetmap.org/reverse";
 // Chuva em mm por hora: o INMET não publica esse dado por município, então vem do Open-Meteo.
@@ -96,6 +96,7 @@ async function carregar(c) {
   if (!dados.previsao) {
     status("Sem conexão com o INMET e sem dados salvos para esta cidade.", true);
     $("agora").innerHTML = $("temperatura").innerHTML = $("aneis").innerHTML = $("detalhes").innerHTML = $("hoje").innerHTML = $("chuva").innerHTML = $("quinze").innerHTML = $("avisos").innerHTML = "";
+    if (typeof limparExtras === "function") limparExtras();
     return;
   }
   renderizarAvisos(dados.avisos || []);
@@ -105,6 +106,7 @@ async function carregar(c) {
   renderizarQuinze(dados.quinze);
   $("atualizado").textContent = dados.quando ? `atualizado ${new Date(dados.quando).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" })}` : "";
   status(falhou ? "Sem conexão: mostrando os últimos dados salvos." : "", falhou);
+  if (typeof carregarExtras === "function") carregarExtras(c, dados);   // extras.js (v0.10.0)
 }
 
 // Junta "hoje" e "futuro", remove repetidos e mantém só os que atingem o município.
@@ -146,7 +148,7 @@ async function coordenadas(c) {
 // 24 valores de chuva (mm na hora que termina em cada horário) e chance de chuva, para hoje.
 async function chuvaPorHora(c) {
   const { lat, lon } = await coordenadas(c);
-  const url = `${OPEN_METEO}?latitude=${lat}&longitude=${lon}&hourly=precipitation,precipitation_probability,temperature_2m&timezone=America%2FSao_Paulo&forecast_days=1`;
+  const url = `${OPEN_METEO}?latitude=${lat}&longitude=${lon}&hourly=precipitation,precipitation_probability,temperature_2m,apparent_temperature,wind_speed_10m,wind_gusts_10m,wind_direction_10m,uv_index&timezone=America%2FSao_Paulo&forecast_days=1`;
   const r = await baixarJSON(url);
   const h = r.hourly || {};
   return {
@@ -154,6 +156,9 @@ async function chuvaPorHora(c) {
     mm: (h.precipitation || []).map((v) => v ?? 0),
     chance: (h.precipitation_probability || []).map((v) => v ?? null),
     temp: (h.temperature_2m || []).filter((v) => v != null),
+    // v0.10.0: vento, sensação térmica e índice UV (card "Vento e sensação" e "UV e qualidade do ar")
+    sensacao: h.apparent_temperature || [], vento: h.wind_speed_10m || [], rajada: h.wind_gusts_10m || [],
+    direcao: h.wind_direction_10m || [], uv: h.uv_index || [],
   };
 }
 
@@ -375,7 +380,6 @@ function renderizarPrevisao(prev, ch) {
   const blocos = [
     ["vento", esc(base.int_vento), `Vento ${esc(base.dir_vento)}`],
     ["chuva", total == null ? "–" : `${mmBR(total)} mm`, "Chuva hoje"],
-    ...(base.nascer ? [["nascer", esc(base.nascer), "Nascer do sol"], ["ocaso", esc(base.ocaso), "Pôr do sol"]] : []),
   ];
   $("detalhes").innerHTML = `
     <div class="cartao">

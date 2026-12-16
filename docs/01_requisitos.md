@@ -90,3 +90,22 @@ O INMET publica só 5 dias. Decisões do usuário:
 Tocar na área de "agora" (data, ícone, temperatura, descrição, máx/mín) abre a tela **Hoje** (`#dia`), com:
 Ao longo do dia, Chuva por horário, Temperatura hoje, Chance de chuva e umidade, e Detalhes de hoje.
 A tela principal fica com: agora, Próximos 15 dias, Radar de chuva e Avisos. Voltar pela seta ou pelo botão do celular.
+
+## Alteração em 16/12/2026: nove recursos novos (site v0.10.0, APK 1.3.0)
+
+O usuário pediu todas as sugestões. Fontes aprovadas junto (exceções ao "só INMET"):
+- **Open-Meteo:** chuva de 15 em 15 minutos (aviso "chuva chegando"), vento, rajadas, sensação térmica e índice UV por hora, e qualidade do ar (índice europeu, modelo CAMS).
+- **Fase da lua:** calculada no próprio app. Nascer e pôr do sol continuam vindo do INMET.
+
+Recursos:
+1. **Notificação de alerta do INMET** (APK): nova verificação a cada 30 min, com o app fechado; avisa só os alertas ainda não vistos.
+2. **Chuva chegando**: aviso na tela principal (próximas 3 h, toque abre o radar) e notificação (APK) quando a chuva deve começar na próxima hora, no máximo uma a cada 3 h.
+3. **Funcionar sem internet**: service worker (`web/sw.js`) guarda a página, os scripts, a lista de municípios e os fundos. O `VERSAO` do sw.js muda junto com o do app.js.
+4. **Vento e sensação térmica** (tela Hoje), a cada 3 horas.
+5. **Índice UV e qualidade do ar** (tela Hoje).
+6. **Sol e lua** (tela Hoje): arco do sol e fase da lua como se vê no hemisfério sul.
+7. **Resumo da manhã** (APK): notificação diária no horário escolhido, com a previsão do INMET.
+8. **Suas cidades** (tela principal): as favoritas com o agora e a máxima/mínima.
+9. **Compartilhar** a previsão como imagem (no APK abre o menu de compartilhar do Android).
+
+As notificações são configuradas pelo sino no topo (só aparece no APK 1.3.0) e seguem a cidade aberta no app.
