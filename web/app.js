@@ -1,6 +1,6 @@
 "use strict";
 
-const VERSAO = "0.9.0";
+const VERSAO = "0.9.1";
 const INMET = "https://apiprevmet3.inmet.gov.br";
 const NOMINATIM = "https://nominatim.openstreetmap.org/reverse";
 // Chuva em mm por hora: o INMET não publica esse dado por município, então vem do Open-Meteo.
@@ -633,6 +633,25 @@ function ligarEventos() {
   });
 }
 
+// ---------- versão nova do site ----------
+// O GitHub Pages deixa o celular guardar a página por 10 min, e o Android mantém o app aberto na memória.
+// Por isso o app pergunta ao site qual é a versão atual (sem cache) e, se mudou, recarrega com um endereço novo.
+let conferiuVersaoEm = 0;
+async function conferirVersaoNova(forcar = false) {
+  if (!forcar && Date.now() - conferiuVersaoEm < 60000) return false;
+  conferiuVersaoEm = Date.now();
+  try {
+    const html = await (await fetch(`./?nv=${Date.now()}`, { cache: "no-store" })).text();
+    const nova = html.match(/app\.js\?v=([\d.]+)/)?.[1];
+    if (!nova || nova === VERSAO) return false;
+    const u = new URL(location.href);
+    if (u.searchParams.get("v") === nova) return false;   // trava: já recarregou para essa versão, não entra em ciclo
+    u.searchParams.set("v", nova);                   // endereço novo = página nova, sem passar pelo cache
+    location.replace(u.toString());
+    return true;
+  } catch { return false; }                          // sem internet: segue com a versão que tem
+}
+
 // ---------- tela do dia (#dia) ----------
 // Tocar na área de agora abre a tela do dia; Voltar (seta ou botão do celular) retorna à principal no mesmo ponto.
 let diaVeioDoApp = false, rolagemPrincipal = 0;
@@ -693,7 +712,7 @@ function ligarPuxar() {
     atualizandoTela = true;
     mostrar(60, 0);
     ind.classList.add("girando");
-    try { await carregar(cidade); } finally {
+    try { if (!(await conferirVersaoNova(true))) await carregar(cidade); } finally {
       atualizandoTela = false;
       ind.classList.remove("girando", "pronto", "visivel");
       mostrar(0, 0);
@@ -708,6 +727,8 @@ async function iniciar() {
   ligarEventos();
   ligarTelas();
   ligarPuxar();
+  conferirVersaoNova(true);
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) conferirVersaoNova(); });
   aplicarFundo("parcial", ehNoite(agoraBR()));   // até a previsão chegar
   setInterval(() => { const r = $("relogio"); if (r) r.textContent = agoraBR().hora; }, 30000);
   try {
