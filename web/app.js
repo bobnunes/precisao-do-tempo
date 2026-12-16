@@ -1,6 +1,6 @@
 "use strict";
 
-const VERSAO = "0.3.0";
+const VERSAO = "0.4.0";
 const INMET = "https://apiprevmet3.inmet.gov.br";
 const NOMINATIM = "https://nominatim.openstreetmap.org/reverse";
 // Chuva em mm por hora: o INMET não publica esse dado por município, então vem do Open-Meteo.
@@ -85,11 +85,12 @@ async function carregar(c) {
 
   if (!dados.previsao) {
     status("Sem conexão com o INMET e sem dados salvos para esta cidade.", true);
-    $("hoje").innerHTML = $("chuva").innerHTML = $("dias").innerHTML = $("avisos").innerHTML = "";
+    $("capa").innerHTML = $("detalhes").innerHTML = $("hoje").innerHTML = $("chuva").innerHTML = $("dias").innerHTML = $("avisos").innerHTML = "";
     return;
   }
   renderizarAvisos(dados.avisos || []);
-  renderizarPrevisao(dados.previsao);
+  renderizarCapa(dados.previsao, dados.chuva);
+  renderizarPrevisao(dados.previsao, dados.chuva);
   renderizarChuva(dados.chuva);
   $("atualizado").textContent = dados.quando ? `atualizado ${new Date(dados.quando).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" })}` : "";
   status(falhou ? "Sem conexão: mostrando os últimos dados salvos." : "", falhou);
@@ -134,24 +135,257 @@ async function coordenadas(c) {
 // 24 valores de chuva (mm na hora que termina em cada horário) e chance de chuva, para hoje.
 async function chuvaPorHora(c) {
   const { lat, lon } = await coordenadas(c);
-  const url = `${OPEN_METEO}?latitude=${lat}&longitude=${lon}&hourly=precipitation,precipitation_probability&timezone=America%2FSao_Paulo&forecast_days=1`;
+  const url = `${OPEN_METEO}?latitude=${lat}&longitude=${lon}&hourly=precipitation,precipitation_probability,temperature_2m&timezone=America%2FSao_Paulo&forecast_days=1`;
   const r = await baixarJSON(url);
   const h = r.hourly || {};
   return {
     dia: (h.time?.[0] || "").slice(0, 10),
     mm: (h.precipitation || []).map((v) => v ?? 0),
     chance: (h.precipitation_probability || []).map((v) => v ?? null),
+    temp: (h.temperature_2m || []).filter((v) => v != null),
   };
 }
 
 const mmBR = (v) => v.toLocaleString("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
 
+// Ícones de linha (24x24, traço na cor do texto).
+const ICONES = {
+  gota: '<path d="M12 3s6 6.6 6 11a6 6 0 0 1-12 0c0-4.4 6-11 6-11z"/>',
+  vento: '<path d="M3 8h11a3 3 0 1 0-3-3M3 12h15a3 3 0 1 1-3 3M3 16h8"/>',
+  nascer: '<path d="M3 18h18M7 18a5 5 0 0 1 10 0M12 4v5M9.5 6.5 12 4l2.5 2.5M5 11l1.4 1.4M19 11l-1.4 1.4"/>',
+  ocaso: '<path d="M3 18h18M7 18a5 5 0 0 1 10 0M12 4v5M9.5 6.5 12 9l2.5-2.5M5 11l1.4 1.4M19 11l-1.4 1.4"/>',
+  chuva: '<path d="M7 15a4 4 0 0 1 .5-8A5.5 5.5 0 0 1 18 8.5a3.5 3.5 0 0 1-1 6.5H7z"/><path d="M8 19l-1 2M12 19l-1 2M16 19l-1 2"/>',
+  guarda: '<path d="M3 12a9 9 0 0 1 18 0H3zM12 12v6a2 2 0 0 0 4 0M12 3v0"/>',
+  alerta: '<path d="M12 3 2 20h20L12 3zM12 10v4M12 17h.01"/>',
+  check: '<path d="M5 12.5l4.5 4.5L19 7.5"/>',
+  seta: '<path d="M6 9l6 6 6-6"/>',
+};
+const icone = (n, cls = "ico") => `<svg class="${cls}" viewBox="0 0 24 24" aria-hidden="true">${ICONES[n]}</svg>`;
+
+// Hora e data em Brasília (o INMET e o gráfico usam esse fuso).
+function agoraBR() {
+  const p = Object.fromEntries(new Intl.DateTimeFormat("pt-BR", {
+    timeZone: "America/Sao_Paulo", hour: "2-digit", minute: "2-digit", hourCycle: "h23",
+    weekday: "long", day: "numeric", month: "long",
+  }).formatToParts(new Date()).map((x) => [x.type, x.value]));
+  return { h: Number(p.hour), m: Number(p.minute), hora: `${p.hour}:${p.minute}`, data: `${p.weekday}, ${p.day} de ${p.month}` };
+}
+const periodoAtual = (h) => (h < 12 ? "manha" : h < 18 ? "tarde" : "noite");
+const NOMES_PERIODO = { manha: "Manhã", tarde: "Tarde", noite: "Noite" };
+const ABREV = (s) => (s || "").split("-")[0].slice(0, 3);
+
+// ---------- capa: saudação, cidade, relógio e curva de temperatura ----------
+function renderizarCapa(prev, ch) {
+  const a = agoraBR();
+  const saud = a.h < 5 ? "Boa noite" : a.h < 12 ? "Bom dia" : a.h < 18 ? "Boa tarde" : "Boa noite";
+  const datas = Object.keys(prev).sort((x, y) => dataBR(x) - dataBR(y));
+  const hoje = prev[datas[0]];
+  const atual = hoje[periodoAtual(a.h)] || hoje.tarde || hoje.manha || hoje;
+  const frase = atual.resumo ? `${atual.resumo}.` : "";
+
+  // Curva: temperatura hora a hora (Open-Meteo); sem ela, uma onda decorativa suave.
+  const L = 340, A = 92;
+  const temps = ch?.temp?.length ? ch.temp : null;
+  let curva = "", pontos = "";
+  if (temps) {
+    const mn = Math.min(...temps), mx = Math.max(...temps), faixa = Math.max(1, mx - mn);
+    const px = (i) => 8 + (i / (temps.length - 1)) * (L - 16);
+    const py = (t) => 14 + (1 - (t - mn) / faixa) * (A - 28);
+    const pts = temps.map((t, i) => [px(i), py(t)]);
+    curva = pts.reduce((d, [x, y], i) => {
+      if (!i) return `M${x.toFixed(1)},${y.toFixed(1)}`;
+      const [x0, y0] = pts[i - 1], cx = (x0 + x) / 2;
+      return `${d} C${cx.toFixed(1)},${y0.toFixed(1)} ${cx.toFixed(1)},${y.toFixed(1)} ${x.toFixed(1)},${y.toFixed(1)}`;
+    }, "");
+    const agoraI = Math.min(temps.length - 1, a.h);
+    pontos = pts.map(([x, y], i) => (i % 3 === 0 || i === agoraI)
+      ? `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${i === agoraI ? 4.5 : 2.6}" class="${i === agoraI ? "ponto-agora" : "ponto"}"/>` : "").join("")
+      + `<text class="rotulo-agora" x="${Math.min(L - 30, pts[agoraI][0] + 8)}" y="${Math.max(12, pts[agoraI][1] - 8)}">${Math.round(temps[agoraI])}°</text>`;
+  } else {
+    curva = `M0,70 C60,40 90,80 150,55 S250,20 340,40`;
+  }
+
+  $("capa").innerHTML = `
+    <div class="cartao capa">
+      <div class="capa-topo">
+        <div>
+          <div class="saudacao">${saud},</div>
+          <div class="capa-cidade">${esc(cidade?.nome || "")}</div>
+        </div>
+        <div class="pilula" id="relogio">${a.hora}</div>
+      </div>
+      <div class="capa-frase">${esc(a.data)}<br>${esc(frase)}</div>
+      <svg class="onda" viewBox="0 0 ${L} ${A}" preserveAspectRatio="none" role="img"
+        aria-label="${temps ? `Temperatura ao longo do dia: de ${Math.round(Math.min(...temps))}° a ${Math.round(Math.max(...temps))}°` : "Decoração"}">
+        <defs>
+          <linearGradient id="grad-onda" x1="0" x2="1"><stop offset="0" stop-color="#4f8dff" stop-opacity=".15"/><stop offset=".5" stop-color="#4f8dff"/><stop offset="1" stop-color="#7cc0ff"/></linearGradient>
+          <linearGradient id="grad-onda-area" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#4f8dff" stop-opacity=".18"/><stop offset="1" stop-color="#4f8dff" stop-opacity="0"/></linearGradient>
+        </defs>
+        ${temps ? `<path class="onda-area" d="${curva} L${L - 8},${A} L8,${A} Z"/>` : ""}
+        <path class="onda-linha" d="${curva}"/>
+        ${pontos}
+      </svg>
+      ${temps ? `<div class="capa-legenda">Temperatura hoje · ${Math.round(Math.min(...temps))}° a ${Math.round(Math.max(...temps))}°</div>` : ""}
+    </div>`;
+}
+
+// ---------- avisos (lista no estilo de tarefas) ----------
+function renderizarAvisos(lista) {
+  const el = $("avisos");
+  const corpo = !lista.length
+    ? `<div class="linha-aviso calma">
+         <span class="marca ok">${icone("check")}</span>
+         <div class="linha-texto">Nenhum aviso ativo</div>
+         <span class="estado" style="color:var(--verde)">Tranquilo</span>
+       </div>`
+    : lista.map((a) => {
+      const instr = String(a.instrucoes || "").split(",").map((s) => s.trim()).filter(Boolean);
+      return `
+      <details class="linha-aviso" style="--cor:${esc(a.cor)}">
+        <summary>
+          <span class="marca" aria-hidden="true"></span>
+          <div class="linha-texto">${esc(a.descricao)}<small>${quando(a.inicio)} até ${quando(a.fim)}</small></div>
+          <span class="estado">${esc(a.severidade)}</span>
+        </summary>
+        <div class="corpo">
+          <strong>Riscos:</strong> ${esc(a.riscos)}
+          ${instr.length ? `<br><strong>O que fazer:</strong><ul>${instr.map((i) => `<li>${esc(i)}</li>`).join("")}</ul>` : ""}
+        </div>
+      </details>`;
+    }).join("");
+  el.innerHTML = `
+    <div class="cartao">
+      <div class="cabeca"><span class="titulo-cartao">Avisos do INMET</span>
+        ${lista.length ? `<span class="contador">${lista.length}</span>` : ""}</div>
+      ${corpo}
+    </div>`;
+}
+
+// ---------- hoje: cartão "agora", anel de chance de chuva, períodos e detalhes ----------
+function renderizarPrevisao(prev, ch) {
+  const datas = Object.keys(prev).sort((a, b) => dataBR(a) - dataBR(b));
+  const primeira = datas[0];
+  const hoje = prev[primeira];
+  const base = hoje.manha || hoje.tarde || hoje.noite || hoje;
+  const a = agoraBR();
+  const atual = hoje[periodoAtual(a.h)] || base;
+  const periodos = ["manha", "tarde", "noite"].filter((p) => hoje[p]);
+  const ps = periodos.map((p) => hoje[p]);
+  const max = ps.length ? Math.max(...ps.map((p) => p.temp_max)) : base.temp_max;
+  const min = ps.length ? Math.min(...ps.map((p) => p.temp_min)) : base.temp_min;
+
+  const chances = (ch?.chance || []).filter((v) => v != null);
+  const chance = chances.length ? Math.max(...chances) : null;
+  const total = ch?.mm?.length ? ch.mm.reduce((x, y) => x + y, 0) : null;
+
+  const blocos = [
+    ["gota", `${base.umidade_min}–${base.umidade_max}%`, "Umidade"],
+    ["vento", esc(base.int_vento), `Vento ${esc(base.dir_vento)}`],
+    ["chuva", total == null ? "–" : `${mmBR(total)} mm`, "Chuva hoje"],
+    ...(base.nascer ? [["nascer", esc(base.nascer), "Nascer do sol"], ["ocaso", esc(base.ocaso), "Pôr do sol"]] : []),
+    ["guarda", chance == null ? "–" : `${chance}%`, "Chance máx."],
+  ];
+
+  $("hoje").innerHTML = `
+    <div class="dupla">
+      <div class="cartao agora-cartao">
+        <div class="agora-data">${esc(primeira.slice(0, 5))} · ${esc((base.dia_semana || "Hoje").split("-")[0])}</div>
+        <div class="agora-periodo">${NOMES_PERIODO[periodoAtual(a.h)] || "Hoje"}</div>
+        <div class="agora-meio">
+          <img src="${esc(atual.icone)}" alt="">
+          <div><div class="agora-temp">${atual.temp_max}°</div></div>
+        </div>
+        <div class="agora-resumo">${esc(atual.resumo)}</div>
+        <div class="agora-mm"><span>Máx ${max}°</span><span>Mín ${min}°</span></div>
+      </div>
+      <div class="cartao anel-cartao">
+        <div class="titulo-cartao">Chance de chuva</div>
+        <div class="anel-caixa" role="img" aria-label="Chance máxima de chuva hoje: ${chance ?? "sem dado"}%">
+          <div class="anel" style="--p:${chance ?? 0}"></div>
+          <div class="anel-miolo"><strong>${chance == null ? "–" : chance + "%"}</strong><small>máxima hoje</small></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="cartao">
+      <div class="cabeca"><span class="titulo-cartao">Ao longo do dia</span></div>
+      ${periodos.length ? `<div class="periodos">${periodos.map((p) => {
+        const x = hoje[p];
+        return `<div class="periodo${hoje[p] === atual ? " atual" : ""}">
+          <div class="nome">${NOMES_PERIODO[p]}</div>
+          <img src="${esc(x.icone)}" alt="">
+          <div class="temp">${x.temp_max}° <span>${x.temp_min}°</span></div>
+          <div class="resumo">${esc(x.resumo)}</div>
+        </div>`;
+      }).join("")}</div>` : `<div>${esc(base.resumo)}</div>`}
+    </div>`;
+
+  $("detalhes").innerHTML = `
+    <div class="cartao">
+      <div class="cabeca"><span class="titulo-cartao">Detalhes de hoje</span></div>
+      <div class="blocos">${blocos.map(([ic, valor, nome]) => `
+        <div class="bloco"><span class="bloco-ico">${icone(ic)}</span><strong>${valor}</strong><small>${nome}</small></div>`).join("")}
+      </div>
+    </div>`;
+
+  renderizarDias(prev, datas);
+}
+
+// ---------- próximos dias: barras de mínima a máxima ----------
+let diaEscolhido = 1;
+function renderizarDias(prev, datas) {
+  const dias = datas.map((data) => {
+    const d = prev[data];
+    const ps = ["manha", "tarde", "noite"].map((p) => d[p]).filter(Boolean);
+    const ref = d.tarde || d;
+    return {
+      data, ref,
+      max: ps.length ? Math.max(...ps.map((p) => p.temp_max)) : d.temp_max,
+      min: ps.length ? Math.min(...ps.map((p) => p.temp_min)) : d.temp_min,
+    };
+  });
+  const gmax = Math.max(...dias.map((d) => d.max)), gmin = Math.min(...dias.map((d) => d.min));
+  const faixa = Math.max(1, gmax - gmin);
+  if (diaEscolhido >= dias.length) diaEscolhido = 0;
+
+  const desenhar = () => {
+    const e = dias[diaEscolhido];
+    $("dias").innerHTML = `
+      <div class="cartao">
+        <div class="cabeca"><span class="titulo-cartao">Próximos dias</span><span class="sutil">mín · máx</span></div>
+        <div class="barras" role="list">
+          ${dias.map((d, i) => {
+            const topo = ((gmax - d.max) / faixa) * 100, baixo = ((d.min - gmin) / faixa) * 100;
+            return `<button class="coluna${i === diaEscolhido ? " escolhida" : ""}" data-i="${i}" role="listitem"
+                aria-label="${esc((d.ref.dia_semana || "").split("-")[0])} ${esc(d.data.slice(0, 5))}: máxima ${d.max}°, mínima ${d.min}°, ${esc(d.ref.resumo)}">
+              <span class="trilho">
+                <span class="faixa" style="top:${topo}%;bottom:${baixo}%">
+                  ${i === diaEscolhido ? `<span class="bolha">${d.max}°</span>` : ""}
+                </span>
+              </span>
+              <img src="${esc(d.ref.icone)}" alt="">
+              <span class="dia-nome">${i === 0 ? "Hoje" : esc(ABREV(d.ref.dia_semana))}</span>
+            </button>`;
+          }).join("")}
+        </div>
+        <div class="dia-detalhe">
+          <div><strong>${diaEscolhido === 0 ? "Hoje" : esc((e.ref.dia_semana || "").split("-")[0])}</strong>, ${esc(e.data.slice(0, 5))}<br><small>${esc(e.ref.resumo)}</small></div>
+          <div class="temps"><span class="max">${e.max}°</span><span class="min">${e.min}°</span></div>
+        </div>
+      </div>`;
+    $("dias").querySelectorAll(".coluna").forEach((b) => b.addEventListener("click", () => {
+      diaEscolhido = Number(b.dataset.i); desenhar();
+    }));
+  };
+  desenhar();
+}
+
+// ---------- chuva por horário ----------
 function renderizarChuva(ch) {
   const el = $("chuva");
   if (!ch || !ch.mm?.length) { el.innerHTML = ""; return; }
   const total = ch.mm.reduce((a, b) => a + b, 0);
   const n = ch.mm.length;
-  // geometria do gráfico (unidades do viewBox; a largura acompanha o cartão)
   const L = 320, A = 150, esq = 36, dir = 8, cima = 10, baixo = 22;
   const w = L - esq - dir, hgt = A - cima - baixo;
   const pico = Math.max(...ch.mm);
@@ -159,8 +393,12 @@ function renderizarChuva(ch) {
   const topo = Math.max(1, Math.ceil(pico / passo) * passo);
   const x = (i) => esq + (i / (n - 1)) * w;
   const y = (v) => cima + hgt - (v / topo) * hgt;
-  const pontos = ch.mm.map((v, i) => `${x(i).toFixed(1)},${y(v).toFixed(1)}`);
-  const linha = "M" + pontos.join(" L");
+  const pts = ch.mm.map((v, i) => [x(i), y(v)]);
+  const linha = pts.reduce((d, [px, py], i) => {
+    if (!i) return `M${px.toFixed(1)},${py.toFixed(1)}`;
+    const [x0, y0] = pts[i - 1], cx = (x0 + px) / 2;
+    return `${d} C${cx.toFixed(1)},${y0.toFixed(1)} ${cx.toFixed(1)},${py.toFixed(1)} ${px.toFixed(1)},${py.toFixed(1)}`;
+  }, "");
   const area = `${linha} L${x(n - 1).toFixed(1)},${y(0)} L${x(0).toFixed(1)},${y(0)} Z`;
   const marcas = [];
   for (let v = 0; v <= topo + 1e-9; v += passo) marcas.push(v);
@@ -168,19 +406,17 @@ function renderizarChuva(ch) {
     <text class="eixo" x="${esq - 5}" y="${y(v) + 3.5}" text-anchor="end">${v.toLocaleString("pt-BR")}${v === topo ? " mm" : ""}</text>`).join("");
   const horas = [0, 3, 6, 9, 12, 15, 18, 21].filter((hh) => hh < n).map((hh) =>
     `<text class="eixo" x="${x(hh)}" y="${A - 6}" text-anchor="middle">${hh}h</text>`).join("");
-  // linha de "agora" só quando o gráfico é do dia de hoje
   const hojeISO = new Date().toLocaleDateString("sv-SE", { timeZone: "America/Sao_Paulo" });
-  const agoraH = Number(new Date().toLocaleString("en-US", { timeZone: "America/Sao_Paulo", hour: "numeric", hourCycle: "h23" }))
-    + new Date().getMinutes() / 60;
+  const a = agoraBR();
+  const agoraH = a.h + a.m / 60;
   const agora = ch.dia === hojeISO ? `<line class="agora" x1="${x(agoraH)}" x2="${x(agoraH)}" y1="${cima}" y2="${y(0)}"/>
     <text class="eixo agora-rotulo" x="${x(agoraH) + 3}" y="${cima + 8}">agora</text>` : "";
-  const resumo = total < 0.05 ? "Sem chuva prevista hoje." : `Total previsto hoje: <strong>${mmBR(total)} mm</strong>`;
   const linhasTabela = ch.mm.map((v, i) => `<tr><td>${i === 0 ? "até 0h" : `${i - 1}h–${i}h`}</td><td>${mmBR(v)} mm</td><td>${ch.chance[i] ?? "–"}%</td></tr>`).join("");
 
   el.innerHTML = `
-    <h2>Chuva por horário</h2>
     <div class="cartao grafico-chuva">
-      <div class="chuva-resumo">${resumo}</div>
+      <div class="cabeca"><span class="titulo-cartao">Chuva por horário</span>
+        <span class="sutil">${total < 0.05 ? "sem chuva prevista" : `total <strong>${mmBR(total)} mm</strong>`}</span></div>
       <div class="area-grafico">
         <svg viewBox="0 0 ${L} ${A}" role="img" aria-label="Gráfico de chuva prevista em milímetros por hora. ${total < 0.05 ? "Sem chuva prevista." : `Total ${mmBR(total)} mm, pico de ${mmBR(pico)} mm.`}">
           <defs><linearGradient id="grad-chuva" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#4f8dff" stop-opacity=".32"/><stop offset="1" stop-color="#4f8dff" stop-opacity="0"/></linearGradient></defs>
@@ -201,7 +437,6 @@ function renderizarChuva(ch) {
       <div class="fonte">mm de chuva em cada hora · modelo numérico via <a href="https://open-meteo.com" target="_blank" rel="noopener">Open-Meteo</a></div>
     </div>`;
 
-  // toque/passar o dedo: mira + dica
   const svg = el.querySelector("svg"), dica = el.querySelector(".dica");
   const mira = el.querySelector(".mira"), ponto = el.querySelector(".mira-ponto");
   const mostrar = (ev) => {
@@ -221,82 +456,14 @@ function renderizarChuva(ch) {
   svg.addEventListener("pointerleave", esconder);
 }
 
-// ---------- telas ----------
-function renderizarAvisos(lista) {
-  const el = $("avisos");
-  if (!lista.length) {
-    el.innerHTML = `<div class="cartao sem-avisos">✅ Nenhum aviso do INMET para esta cidade.</div>`;
-    return;
-  }
-  el.innerHTML = `<h2>Avisos (${lista.length})</h2>` + lista.map((a) => {
-    const instr = String(a.instrucoes || "").split(",").map((s) => s.trim()).filter(Boolean);
-    return `
-    <details class="cartao aviso" style="--cor:${esc(a.cor)}">
-      <summary>
-        ${a.icone ? `<img src="${esc(a.icone)}" alt="">` : ""}
-        <div>
-          <div class="titulo">${esc(a.descricao)} · ${esc(a.severidade)}</div>
-          <div class="sub">${quando(a.inicio)} até ${quando(a.fim)}</div>
-        </div>
-      </summary>
-      <div class="corpo">
-        <strong>Riscos:</strong> ${esc(a.riscos)}
-        ${instr.length ? `<br><strong>O que fazer:</strong><ul>${instr.map((i) => `<li>${esc(i)}</li>`).join("")}</ul>` : ""}
-      </div>
-    </details>`;
-  }).join("");
-}
-
-const NOMES_PERIODO = { manha: "Manhã", tarde: "Tarde", noite: "Noite" };
-
-function renderizarPrevisao(prev) {
-  const datas = Object.keys(prev).sort((a, b) => dataBR(a) - dataBR(b));
-  const [primeira, ...resto] = datas;
-  const hoje = prev[primeira];
-  const base = hoje.manha || hoje.tarde || hoje.noite || hoje;
-
-  const periodos = ["manha", "tarde", "noite"].filter((p) => hoje[p]);
-  $("hoje").innerHTML = `
-    <h2>${esc(base.dia_semana || "Hoje")}, ${esc(primeira)}</h2>
-    <div class="cartao">
-      ${periodos.length ? `<div class="periodos">${periodos.map((p) => {
-        const x = hoje[p];
-        return `<div class="periodo">
-          <div class="nome">${NOMES_PERIODO[p]}</div>
-          <img src="${esc(x.icone)}" alt="">
-          <div class="temp">${x.temp_max}° <span style="opacity:.6">${x.temp_min}°</span></div>
-          <div class="resumo">${esc(x.resumo)}</div>
-        </div>`;
-      }).join("")}</div>` : `<div>${esc(base.resumo)}</div>`}
-      <div class="extras">
-        <span>💧 Umidade ${base.umidade_min}–${base.umidade_max}%</span>
-        <span>🌬️ Vento ${esc(base.int_vento)} (${esc(base.dir_vento)})</span>
-        ${base.nascer ? `<span>🌅 ${esc(base.nascer)}</span><span>🌇 ${esc(base.ocaso)}</span>` : ""}
-      </div>
-    </div>`;
-
-  $("dias").innerHTML = `<h2>Próximos dias</h2>` + resto.map((data) => {
-    const d = prev[data];
-    const ps = ["manha", "tarde", "noite"].map((p) => d[p]).filter(Boolean);
-    const ref = d.tarde || d;
-    const max = ps.length ? Math.max(...ps.map((p) => p.temp_max)) : d.temp_max;
-    const min = ps.length ? Math.min(...ps.map((p) => p.temp_min)) : d.temp_min;
-    return `<div class="cartao dia">
-      <div class="data">${esc((ref.dia_semana || "").split("-")[0])}<small>${esc(data.slice(0, 5))}</small></div>
-      <img src="${esc(ref.icone)}" alt="">
-      <div class="resumo">${esc(ref.resumo)}</div>
-      <div class="temps"><span class="max">${max}°</span><span class="min">${min}°</span></div>
-    </div>`;
-  }).join("");
-}
-
 // ---------- favoritas ----------
 function favoritas() { return ler(CHAVE_FAVORITAS, []); }
 
 function atualizarFavoritas() {
   const favs = favoritas();
   const ehFav = cidade && favs.some((f) => f.id === cidade.id);
-  $("btn-fav").textContent = ehFav ? "★" : "☆";
+  $("btn-fav").classList.toggle("ligado", !!ehFav);
+  $("btn-fav").setAttribute("aria-pressed", ehFav ? "true" : "false");
   $("btn-fav").title = ehFav ? "Remover das favoritas" : "Favoritar";
   $("favoritas").innerHTML = favs.map((f) =>
     `<button class="chip${cidade && f.id === cidade.id ? " ativa" : ""}" data-id="${f.id}">${esc(f.nome)} - ${esc(f.uf)}</button>`
@@ -387,6 +554,7 @@ function ligarEventos() {
 async function iniciar() {
   $("versao").textContent = `v${VERSAO}`;
   ligarEventos();
+  setInterval(() => { const r = $("relogio"); if (r) r.textContent = agoraBR().hora; }, 30000);
   try {
     await carregarMunicipios();
   } catch {
