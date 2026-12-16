@@ -16,8 +16,8 @@ android {
         applicationId = "app.precisaodotempo"
         minSdk = 29
         targetSdk = 37
-        versionCode = 4
-        versionName = "1.0.1"
+        versionCode = 5
+        versionName = "1.1.0"
         buildConfigField("String", "APP_URL", "\"$appUrl\"")
     }
 
@@ -42,4 +42,5 @@ android {
 dependencies {
     implementation("androidx.activity:activity-ktx:1.13.0")
     implementation("androidx.core:core-ktx:1.19.1")
+    implementation("androidx.work:work-runtime:2.12.0")   // atualiza o widget com o app fechado
 }

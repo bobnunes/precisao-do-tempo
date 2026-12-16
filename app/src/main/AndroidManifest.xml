@@ -17,5 +17,18 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <!-- Widget da tela inicial (redimensionável de 2x2 a 4x2) -->
+        <receiver
+            android:name=".NimbusWidget"
+            android:label="Nimbus"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/nimbus_widget_info" />
+        </receiver>
     </application>
 </manifest>

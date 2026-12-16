@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- O widget escolhe o cenário pelo nome (getIdentifier); sem isto o R8 apagaria as imagens. -->
+<resources xmlns:tools="http://schemas.android.com/tools"
+    tools:keep="@drawable/cena_*" />

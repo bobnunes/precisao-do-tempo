@@ -1,6 +1,6 @@
 "use strict";
 
-const VERSAO = "0.7.1";
+const VERSAO = "0.7.2";
 const INMET = "https://apiprevmet3.inmet.gov.br";
 const NOMINATIM = "https://nominatim.openstreetmap.org/reverse";
 // Chuva em mm por hora: o INMET não publica esse dado por município, então vem do Open-Meteo.
@@ -81,6 +81,8 @@ async function carregar(c) {
   const falhou = prev.status === "rejected" || avisos.status === "rejected";
 
   if (!falhou) gravar(CHAVE_CACHE + c.id, dados);
+  // No app Android, manda a previsão para o widget da tela inicial (APK 1.1.0 em diante).
+  if (prev.status === "fulfilled") { try { window.Android?.atualizarWidget?.(JSON.stringify(c), JSON.stringify(dados.previsao)); } catch { /* APK antigo */ } }
   else if (chuva.status === "fulfilled" && cache) gravar(CHAVE_CACHE + c.id, { ...cache, chuva: dados.chuva });
 
   if (!dados.previsao) {
