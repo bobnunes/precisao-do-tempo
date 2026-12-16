@@ -1,19 +1,22 @@
-/* Visual: painel escuro com cartões de vidro, brilhos azul e laranja ao fundo. */
+/* Visual (v0.6.0): cenário pintado ao fundo, que muda com a previsão, e cartões de vidro fosco por cima. */
 :root {
-  --fundo: #05070d;
-  --cartao: rgba(22, 30, 52, .55);
-  --cartao-solido: #0e1424;
-  --texto: #e8eefc;
-  --suave: #8a96b3;
-  --primaria: #4f8dff;
-  --brilho: rgba(79, 141, 255, .55);
-  --laranja: #ff9a4d;
-  --verde: #4ade80;
-  --borda: rgba(140, 170, 255, .14);
-  --borda-forte: rgba(120, 160, 255, .32);
-  --raio: 18px;
-  --chuva: #4f8dff;
-  --grade: rgba(255, 255, 255, .07);
+  --fundo: #0b1016;
+  --cartao: rgba(14, 22, 30, .46);
+  --cartao-solido: #18222a;
+  --texto: #f5f8fb;
+  --suave: #c2cdd6;
+  --primaria: #8fc6ff;         /* céu */
+  --brilho: rgba(77, 159, 239, .5);
+  --laranja: #ffbf69;          /* lanterna e sol */
+  --verde: #a6d672;            /* grama */
+  --borda: rgba(255, 255, 255, .14);
+  --borda-forte: rgba(255, 255, 255, .26);
+  --raio: 22px;
+  --chuva: #4d9fef;            /* validado sobre o vidro */
+  --quente: #d98324;           /* curva de temperatura, validada */
+  --quente-claro: #ffbf69;
+  --grade: rgba(255, 255, 255, .1);
+  --sombra-texto: 0 1px 2px rgba(0, 0, 0, .35), 0 2px 14px rgba(0, 0, 0, .45);
   color-scheme: dark;
 }
 
@@ -24,14 +27,25 @@ body {
   min-height: 100vh;
   font-family: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   color: var(--texto);
-  background:
-    radial-gradient(60% 40% at 100% 0%, rgba(37, 99, 235, .28), transparent 70%),
-    radial-gradient(55% 45% at 105% 75%, rgba(234, 88, 12, .22), transparent 70%),
-    radial-gradient(50% 35% at 0% 40%, rgba(30, 64, 175, .14), transparent 70%),
-    var(--fundo);
-  background-attachment: fixed;
+  background: transparent;
   padding-bottom: env(safe-area-inset-bottom);
   -webkit-font-smoothing: antialiased;
+}
+
+/* Cenário: duas camadas para trocar a imagem com transição suave */
+#fundo { position: fixed; inset: 0; z-index: -1; background: var(--fundo); overflow: hidden; }
+#fundo .camada {
+  position: absolute; inset: 0; background-size: cover; background-position: center 35%;
+  opacity: 0; transition: opacity 1.2s ease; transform: scale(1.04);
+}
+#fundo .camada.visivel { opacity: 1; }
+/* Véu: escurece em cima (título legível mesmo com céu claro) e embaixo (cartões) */
+#fundo::after {
+  content: ""; position: absolute; inset: 0;
+  background: linear-gradient(180deg, rgba(6, 12, 20, .5) 0%, rgba(6, 12, 20, .18) 28%, rgba(6, 12, 20, .28) 55%, rgba(6, 12, 20, .62) 100%);
+}
+body[data-ceu="noite"] #fundo::after {
+  background: linear-gradient(180deg, rgba(3, 6, 14, .35) 0%, rgba(3, 6, 14, .12) 30%, rgba(3, 6, 14, .35) 60%, rgba(3, 6, 14, .7) 100%);
 }
 button { font: inherit; color: inherit; cursor: pointer; }
 
@@ -294,3 +308,57 @@ h2 { display: none; }
 .onda { width: 100%; margin: 0; height: auto; }
 .onda .eixo-onda { fill: var(--suave); font-size: 9px; }
 .cartao .fonte { margin-top: 8px; font-size: .74rem; color: var(--suave); }
+
+/* ===== v0.6.0: harmonia com o cenário ===== */
+#nome-cidade, .agora-solto, .agora-solto .agora-temp { text-shadow: var(--sombra-texto); }
+#nome-cidade small { color: #e3ebf2; }
+.agora-solto .agora-temp { font-weight: 250; }
+.agora-solto .agora-resumo { color: #e8eef4; }
+.agora-solto .agora-mm, .agora-solto .agora-periodo { color: #dbe4ec; }
+.agora-solto .agora-meio img { filter: drop-shadow(0 4px 14px rgba(0, 0, 0, .35)); }
+.seta { color: var(--texto); opacity: .8; }
+
+.cartao {
+  background: linear-gradient(160deg, rgba(255, 255, 255, .12), rgba(255, 255, 255, .03)), var(--cartao);
+  backdrop-filter: blur(22px) saturate(150%); -webkit-backdrop-filter: blur(22px) saturate(150%);
+  border: 1px solid var(--borda);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .16), 0 12px 32px rgba(0, 0, 0, .25);
+}
+.icone, .chip {
+  background: rgba(14, 22, 30, .35); border: 1px solid var(--borda-forte); box-shadow: none;
+  backdrop-filter: blur(14px) saturate(140%); -webkit-backdrop-filter: blur(14px) saturate(140%);
+}
+.icone { color: var(--texto); }
+.icone.ligado { color: var(--laranja); }
+.chip { color: #dbe4ec; }
+.chip.ativa { background: rgba(255, 255, 255, .2); color: var(--texto); box-shadow: none; }
+.contador { background: rgba(255, 255, 255, .12); color: var(--texto); border-color: var(--borda-forte); }
+
+/* brilhos mais suaves, como luz natural */
+.periodo img, .dia img { filter: drop-shadow(0 2px 6px rgba(0, 0, 0, .3)); }
+.periodo.atual { background: rgba(255, 255, 255, .08); border-radius: 14px; }
+.periodo.atual .nome { color: var(--laranja); }
+.periodo.atual .temp { text-shadow: none; }
+.periodo + .periodo { border-left-color: rgba(255, 255, 255, .1); }
+.grafico-chuva .chuva-linha { filter: drop-shadow(0 0 4px rgba(77, 159, 239, .45)); }
+.grafico-chuva .mira-ponto { filter: none; }
+.dica { background: rgba(14, 22, 30, .9); border-color: var(--borda-forte); box-shadow: 0 8px 20px rgba(0, 0, 0, .35); }
+.onda-linha { filter: drop-shadow(0 0 5px rgba(255, 170, 80, .45)); }
+.onda .ponto { fill: var(--quente-claro); filter: none; }
+.onda .ponto-agora { fill: #fff; stroke: var(--quente); filter: drop-shadow(0 0 6px rgba(255, 170, 80, .6)); }
+
+.anel { background: conic-gradient(from 200deg, #4d9fef, #8fc6ff calc(var(--p) * 1%), rgba(255,255,255,.12) 0);
+  filter: drop-shadow(0 0 8px rgba(77, 159, 239, .35)); }
+.anel.anel-quente { background: conic-gradient(from 200deg, #d98324, #ffbf69 calc(var(--p) * 1%), rgba(255,255,255,.12) 0);
+  filter: drop-shadow(0 0 8px rgba(217, 131, 36, .35)); }
+.trilho { background: rgba(255, 255, 255, .1); }
+.faixa { background: linear-gradient(180deg, #ffbf69, #4d9fef); box-shadow: none; opacity: .7; }
+.coluna.escolhida .faixa { background: linear-gradient(180deg, #ffd08a, #5aa9f5); box-shadow: 0 0 10px rgba(255, 191, 105, .4); }
+.bolha { background: rgba(14, 22, 30, .9); border-color: var(--borda-forte); }
+.bloco-ico { background: rgba(255, 255, 255, .1); border-color: var(--borda); color: var(--texto); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .12); }
+.marca.ok { background: var(--verde); box-shadow: 0 0 10px rgba(166, 214, 114, .5); color: #13210c; }
+.rodape { color: #dbe4ec; text-shadow: var(--sombra-texto); }
+dialog { background: rgba(14, 22, 30, .9); box-shadow: 0 20px 50px rgba(0, 0, 0, .5); }
+.busca input:focus { border-color: var(--primaria); box-shadow: 0 0 0 3px rgba(143, 198, 255, .25); }
+.tabela-chuva summary { color: var(--primaria); }
+@media (prefers-reduced-motion: reduce) { #fundo .camada { transition: none; } }

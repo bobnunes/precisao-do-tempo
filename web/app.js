@@ -1,6 +1,6 @@
 "use strict";
 
-const VERSAO = "0.5.0";
+const VERSAO = "0.6.0";
 const INMET = "https://apiprevmet3.inmet.gov.br";
 const NOMINATIM = "https://nominatim.openstreetmap.org/reverse";
 // Chuva em mm por hora: o INMET não publica esse dado por município, então vem do Open-Meteo.
@@ -174,6 +174,48 @@ const periodoAtual = (h) => (h < 12 ? "manha" : h < 18 ? "tarde" : "noite");
 const NOMES_PERIODO = { manha: "Manhã", tarde: "Tarde", noite: "Noite" };
 const ABREV = (s) => (s || "").split("-")[0].slice(0, 3);
 
+// ---------- plano de fundo que segue a previsão ----------
+// Cada descrição do INMET cai em um cenário; a ordem importa (o mais forte vence).
+// Enquanto não há imagem própria, granizo usa tempestade; névoa seca, neve usam neblina; geada usa céu limpo.
+const CENARIOS = [
+  [/granizo|trovoada/, "tempestade"],
+  [/neve|nevoeiro|n[eé]voa/, "neblina"],
+  [/pancada/, "chuva-forte"],
+  [/chuv/, "chuvoso"],                         // chuva, chuvisco, chuva isolada, possibilidade de chuva
+  [/geada/, "ensolarado"],
+  [/parcialmente|poucas nuvens|muitas nuvens/, "parcial"],
+  [/encoberto|nublado/, "nublado"],
+  [/claro/, "ensolarado"],
+];
+function cenario(resumo) {
+  const t = (resumo || "").toLowerCase();
+  for (const [re, nome] of CENARIOS) if (re.test(t)) return nome;
+  return "parcial";                             // nenhuma previsão fica sem imagem
+}
+// Noite = antes do nascer ou depois do pôr do sol de hoje ("05h15" / "18h50").
+function ehNoite(a, nascer, ocaso) {
+  const min = (s) => { const m = /(\d{1,2})h(\d{2})/.exec(s || ""); return m ? Number(m[1]) * 60 + Number(m[2]) : null; };
+  const agora = a.h * 60 + a.m, n = min(nascer) ?? 6 * 60, o = min(ocaso) ?? 18 * 60;
+  return agora < n || agora >= o;
+}
+let fundoAtual = "";
+function aplicarFundo(nome, noite) {
+  const arquivo = `fundos/${noite ? "noite" : "dia"}-${nome}.webp`;
+  document.body.dataset.ceu = noite ? "noite" : "dia";
+  if (arquivo === fundoAtual) return;
+  fundoAtual = arquivo;
+  const img = new Image();
+  img.onload = () => {
+    if (fundoAtual !== arquivo) return;
+    const camadas = document.querySelectorAll("#fundo .camada");
+    const [ativa, livre] = camadas[0].classList.contains("visivel") ? camadas : [camadas[1], camadas[0]];
+    livre.style.backgroundImage = `url("${arquivo}")`;
+    livre.classList.add("visivel");
+    ativa.classList.remove("visivel");
+  };
+  img.src = arquivo;
+}
+
 // ---------- temperatura hoje: curva brilhante hora a hora (Open-Meteo) ----------
 function renderizarTemperatura(ch) {
   const el = $("temperatura");
@@ -205,8 +247,8 @@ function renderizarTemperatura(ch) {
       <svg class="onda" viewBox="0 0 ${L} ${A}" role="img"
         aria-label="Temperatura ao longo do dia: de ${Math.round(mn)}° a ${Math.round(mx)}°">
         <defs>
-          <linearGradient id="grad-onda" x1="0" x2="1"><stop offset="0" stop-color="#4f8dff" stop-opacity=".25"/><stop offset=".5" stop-color="#4f8dff"/><stop offset="1" stop-color="#7cc0ff"/></linearGradient>
-          <linearGradient id="grad-onda-area" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#4f8dff" stop-opacity=".18"/><stop offset="1" stop-color="#4f8dff" stop-opacity="0"/></linearGradient>
+          <linearGradient id="grad-onda" x1="0" x2="1"><stop offset="0" style="stop-color:var(--quente)" stop-opacity=".3"/><stop offset=".5" style="stop-color:var(--quente)"/><stop offset="1" style="stop-color:var(--quente-claro)"/></linearGradient>
+          <linearGradient id="grad-onda-area" x1="0" y1="0" x2="0" y2="1"><stop offset="0" style="stop-color:var(--quente)" stop-opacity=".22"/><stop offset="1" style="stop-color:var(--quente)" stop-opacity="0"/></linearGradient>
         </defs>
         <path class="onda-area" d="${curva} L${px(temps.length - 1)},${A - 14} L${px(0)},${A - 14} Z"/>
         <path class="onda-linha" d="${curva}"/>
@@ -265,6 +307,7 @@ function renderizarPrevisao(prev, ch) {
   const chance = chances.length ? Math.max(...chances) : null;
   const total = ch?.mm?.length ? ch.mm.reduce((x, y) => x + y, 0) : null;
   const umidade = Number(base.umidade_max);
+  aplicarFundo(cenario(atual.resumo), ehNoite(a, base.nascer, base.ocaso));
 
   $("agora").innerHTML = `
     <div class="agora-solto">
@@ -409,7 +452,7 @@ function renderizarChuva(ch) {
         <span class="sutil">${total < 0.05 ? "sem chuva prevista" : `total <strong>${mmBR(total)} mm</strong>`}</span></div>
       <div class="area-grafico">
         <svg viewBox="0 0 ${L} ${A}" role="img" aria-label="Gráfico de chuva prevista em milímetros por hora. ${total < 0.05 ? "Sem chuva prevista." : `Total ${mmBR(total)} mm, pico de ${mmBR(pico)} mm.`}">
-          <defs><linearGradient id="grad-chuva" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#4f8dff" stop-opacity=".32"/><stop offset="1" stop-color="#4f8dff" stop-opacity="0"/></linearGradient></defs>
+          <defs><linearGradient id="grad-chuva" x1="0" y1="0" x2="0" y2="1"><stop offset="0" style="stop-color:var(--chuva)" stop-opacity=".38"/><stop offset="1" style="stop-color:var(--chuva)" stop-opacity="0"/></linearGradient></defs>
           ${grade}${horas}
           <path class="chuva-area" d="${area}"/>
           <path class="chuva-linha" d="${linha}"/>
@@ -544,6 +587,7 @@ function ligarEventos() {
 async function iniciar() {
   $("versao").textContent = `v${VERSAO}`;
   ligarEventos();
+  aplicarFundo("parcial", ehNoite(agoraBR()));   // até a previsão chegar
   setInterval(() => { const r = $("relogio"); if (r) r.textContent = agoraBR().hora; }, 30000);
   try {
     await carregarMunicipios();
