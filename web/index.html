@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0b3d6b">
+  <title>Precisão do Tempo</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="topo">
+    <button id="btn-cidade" class="cidade" aria-label="Trocar cidade">
+      <span id="nome-cidade">Escolha uma cidade</span>
+      <span class="seta">▾</span>
+    </button>
+    <div class="acoes">
+      <button id="btn-gps" class="icone" title="Usar minha localização" aria-label="Usar minha localização">📍</button>
+      <button id="btn-fav" class="icone" title="Favoritar" aria-label="Favoritar cidade">☆</button>
+    </div>
+  </header>
+
+  <nav id="favoritas" class="favoritas" aria-label="Cidades favoritas"></nav>
+
+  <main>
+    <p id="status" class="status" role="status"></p>
+    <section id="avisos" aria-label="Avisos meteorológicos"></section>
+    <section id="hoje" aria-label="Hoje"></section>
+    <section id="dias" aria-label="Próximos dias"></section>
+  </main>
+
+  <footer class="rodape">
+    Dados: <a href="https://portal.inmet.gov.br" target="_blank" rel="noopener">INMET</a> ·
+    <span id="atualizado"></span> · <span id="versao"></span>
+  </footer>
+
+  <dialog id="dlg-busca">
+    <form method="dialog" class="busca">
+      <input id="campo-busca" type="search" placeholder="Digite o nome da cidade" autocomplete="off">
+      <ul id="resultados"></ul>
+      <button value="cancelar" class="secundario">Fechar</button>
+    </form>
+  </dialog>
+
+  <script src="app.js"></script>
+</body>
+</html>

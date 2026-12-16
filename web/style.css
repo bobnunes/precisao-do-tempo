@@ -1,0 +1,108 @@
+:root {
+  --fundo: #eef3f8;
+  --cartao: #ffffff;
+  --texto: #14202b;
+  --suave: #5b6b7a;
+  --primaria: #0b3d6b;
+  --borda: #d7e0e9;
+  --raio: 14px;
+  color-scheme: light dark;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --fundo: #0f1720;
+    --cartao: #18232f;
+    --texto: #e6edf3;
+    --suave: #9aa9b8;
+    --primaria: #6fb3ff;
+    --borda: #2a3846;
+  }
+}
+
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  background: var(--fundo);
+  color: var(--texto);
+  padding-bottom: env(safe-area-inset-bottom);
+}
+button { font: inherit; color: inherit; cursor: pointer; }
+
+.topo {
+  position: sticky; top: 0; z-index: 2;
+  display: flex; align-items: center; justify-content: space-between;
+  padding: calc(10px + env(safe-area-inset-top)) 14px 10px;
+  background: var(--primaria); color: #fff;
+}
+@media (prefers-color-scheme: dark) { .topo { background: #0b2a47; } }
+.cidade {
+  background: none; border: 0; color: #fff;
+  font-size: 1.2rem; font-weight: 600; text-align: left; padding: 4px 0;
+}
+.seta { opacity: .7; margin-left: 4px; }
+.acoes { display: flex; gap: 6px; }
+.icone {
+  background: rgba(255,255,255,.14); border: 0; border-radius: 50%;
+  width: 40px; height: 40px; font-size: 1.15rem; color: #fff;
+}
+
+.favoritas { display: flex; gap: 8px; overflow-x: auto; padding: 10px 14px 0; }
+.favoritas:empty { display: none; }
+.chip {
+  flex: none; border: 1px solid var(--borda); background: var(--cartao);
+  border-radius: 999px; padding: 6px 12px; font-size: .9rem;
+}
+.chip.ativa { border-color: var(--primaria); color: var(--primaria); font-weight: 600; }
+
+main { padding: 12px 14px; max-width: 640px; margin: 0 auto; }
+.status { color: var(--suave); margin: 4px 0 10px; min-height: 1.2em; }
+.status.erro { color: #c0392b; }
+
+.cartao {
+  background: var(--cartao); border: 1px solid var(--borda);
+  border-radius: var(--raio); padding: 14px; margin-bottom: 12px;
+}
+h2 { font-size: 1rem; margin: 18px 0 8px; color: var(--suave); font-weight: 600; }
+
+/* Avisos */
+.aviso { border-left: 6px solid var(--cor, #ffd400); }
+.aviso summary { list-style: none; cursor: pointer; display: flex; gap: 10px; align-items: center; }
+.aviso summary::-webkit-details-marker { display: none; }
+.aviso img { width: 34px; height: 34px; }
+.aviso .titulo { font-weight: 600; }
+.aviso .sub { color: var(--suave); font-size: .85rem; }
+.aviso .corpo { margin-top: 10px; font-size: .92rem; line-height: 1.4; }
+.aviso ul { padding-left: 18px; margin: 6px 0 0; }
+.sem-avisos { color: var(--suave); }
+
+/* Hoje */
+.periodos { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.periodo { text-align: center; }
+.periodo .nome { font-size: .8rem; color: var(--suave); text-transform: uppercase; letter-spacing: .04em; }
+.periodo img { width: 56px; height: 56px; }
+.periodo .temp { font-size: 1.1rem; font-weight: 600; }
+.periodo .resumo { font-size: .8rem; color: var(--suave); line-height: 1.25; }
+.extras { display: flex; flex-wrap: wrap; gap: 6px 16px; margin-top: 12px; font-size: .88rem; color: var(--suave); }
+
+/* Dias */
+.dia { display: grid; grid-template-columns: 92px 44px 1fr auto; align-items: center; gap: 10px; padding: 10px 14px; }
+.dia .data { font-weight: 600; }
+.dia .data small { display: block; font-weight: 400; color: var(--suave); }
+.dia img { width: 44px; height: 44px; }
+.dia .resumo { font-size: .85rem; color: var(--suave); }
+.dia .temps { text-align: right; white-space: nowrap; }
+.dia .max { font-weight: 600; }
+.dia .min { color: var(--suave); margin-left: 6px; }
+
+.rodape { text-align: center; color: var(--suave); font-size: .78rem; padding: 18px 14px 28px; }
+.rodape a { color: inherit; }
+
+/* Busca */
+dialog { border: 0; border-radius: var(--raio); padding: 0; width: min(92vw, 480px); background: var(--cartao); color: var(--texto); }
+dialog::backdrop { background: rgba(0,0,0,.45); }
+.busca { display: flex; flex-direction: column; gap: 10px; padding: 14px; }
+.busca input { font: inherit; padding: 12px; border-radius: 10px; border: 1px solid var(--borda); background: var(--fundo); color: var(--texto); }
+.busca ul { list-style: none; margin: 0; padding: 0; max-height: 50vh; overflow-y: auto; }
+.busca li button { width: 100%; text-align: left; background: none; border: 0; padding: 10px 6px; border-bottom: 1px solid var(--borda); }
+.secundario { background: none; border: 1px solid var(--borda); border-radius: 10px; padding: 10px; }

@@ -1,0 +1,60 @@
+# Precisão do Tempo — Requisitos (v1)
+
+Data: 15/12/2026 · Status: aguardando aprovação
+
+## Objetivo
+App Android de previsão do tempo com dados oficiais do INMET e avisos meteorológicos.
+
+## Fonte de dados
+Somente o INMET, que é gratuito e não exige cadastro.
+
+| Endpoint | Uso | Situação em 15/12/2026 |
+|---|---|---|
+| `apiprevmet3.inmet.gov.br/previsao/{código IBGE}` | Previsão por município (manhã/tarde/noite, ~5 dias) | Respondeu pelo navegador |
+| `apiprevmet3.inmet.gov.br/avisos/ativos` | Avisos de hoje e dos próximos dias, com polígono e severidade | Respondeu pelo navegador |
+
+Risco: o servidor reiniciou a conexão quando foi acessado por `curl` e só respondeu pelo navegador. O primeiro protótipo precisa confirmar que o Android acessa a API (testar o User-Agent).
+
+## Funcionalidades escolhidas
+
+### Previsão
+- **P1:** previsão por município com resumo, máxima e mínima, vento, umidade e ícone
+
+### Alertas
+- **A1:** lista de avisos ativos para a cidade, com severidade, início e fim
+- **A2:** avisos publicados para os próximos dias
+- **A3:** notificação push de aviso novo, com o app fechado (verificação periódica em segundo plano)
+- **A4:** mapa com as áreas dos avisos, coloridas pela severidade
+
+### Recursos gerais
+- **R1:** localização por GPS, convertida para o município IBGE
+- **R2:** cidades favoritas
+- **R3:** widget na tela inicial
+- **R4:** funcionamento sem internet, mostrando o último dado salvo
+
+## Distribuição
+APK instalado direto no celular, sem Play Store.
+
+## Fora do escopo (v1)
+Climatempo, previsão horária e de 15 dias, dados de estações automáticas e publicação na Play Store.
+
+## Proposta técnica (a aprovar)
+- Kotlin + Jetpack Compose (Android nativo)
+- WorkManager para checar avisos em segundo plano. O mínimo do Android é a cada 15 min; a proposta é 30 min.
+- Jetpack Glance para o widget
+- Mapa com osmdroid (OpenStreetMap), que dispensa chave do Google
+- Room para o cache offline e as favoritas
+- Ponto em polígono, para saber se um aviso atinge a cidade, calculado no próprio app
+
+## Fases
+0. Protótipo: confirmar o acesso à API do INMET a partir do Android
+1. Previsão + GPS + favoritas
+2. Avisos (lista + próximos dias) + mapa
+3. Notificações em segundo plano
+4. Widget + modo offline
+5. APK final
+
+## Alteração em 15/12/2026: arquitetura híbrida
+A pedido do usuário (testar aqui no Claude e atualizar o app sem reinstalar), a proposta técnica mudou: as telas viraram um site em `web/`, publicado no GitHub Pages, e o APK virou uma casca WebView. Detalhes em `docs/03_arquitetura_hibrida.md`. Compose, Room e osmdroid saíram. Mapa: Leaflet. Cache offline: service worker + localStorage.
+
+Estado das telas web (v0.1.0): P1, A1, A2, R1 (GPS ainda não testado num aparelho), R2 e R4 parcial (último dado salvo no localStorage; falta o service worker) estão prontos. A3, A4 e R3 ainda faltam.
