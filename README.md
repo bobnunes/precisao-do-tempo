@@ -1,4 +1,6 @@
-# Precisão do Tempo
+# Nimbus
+
+App de previsão do tempo (antes chamado Precisão do Tempo; a pasta e o endereço do site mantêm o nome antigo).
 
 App Android de previsão do tempo e avisos meteorológicos com dados oficiais do [INMET](https://portal.inmet.gov.br).
 

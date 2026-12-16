@@ -57,7 +57,7 @@ class MainActivity : ComponentActivity() {
             domStorageEnabled = true          // localStorage: cidade, favoritas e cache offline
             setGeolocationEnabled(true)
             cacheMode = WebSettings.LOAD_DEFAULT
-            userAgentString = "$userAgentString PrecisaoDoTempo/${BuildConfig.VERSION_NAME}"
+            userAgentString = "$userAgentString Nimbus/${BuildConfig.VERSION_NAME}"
         }
         web.addJavascriptInterface(PonteAndroid(this), "Android")
 
