@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#0b1016">
   <title>Nimbus</title>
-  <link rel="stylesheet" href="style.css?v=0.8.1">
+  <link rel="stylesheet" href="style.css?v=0.9.0">
 </head>
 <body>
   <div id="puxar" class="puxar" aria-hidden="true"><svg class="ico" viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.34-5.66M20 4.5v4h-4"/></svg></div>
@@ -25,21 +25,32 @@
 
   <main>
     <p id="status" class="status" role="status"></p>
-    <section id="agora" aria-label="Previsão de agora"></section>
-    <section id="hoje" aria-label="Ao longo do dia"></section>
-    <section id="quinze" aria-label="Próximos 15 dias"></section>
-    <section id="chuva" aria-label="Chuva por horário"></section>
-    <section id="radar-atalho" aria-label="Radar de chuva">
-      <a class="cartao atalho-radar" href="#radar">
-        <span class="atalho-ico" aria-hidden="true"><svg class="ico" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><path d="M12 12l6.4-6.4"/><circle cx="12" cy="12" r="1.2"/></svg></span>
-        <span class="atalho-texto"><strong>Radar de chuva</strong><small>Onde está chovendo agora e para onde a chuva vai nas próximas horas</small></span>
-        <svg class="ico atalho-seta" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>
-      </a>
-    </section>
-    <section id="avisos" aria-label="Avisos meteorológicos"></section>
-    <section id="temperatura" aria-label="Temperatura hoje"></section>
-    <section id="aneis" aria-label="Chance de chuva e umidade"></section>
-    <section id="detalhes" aria-label="Detalhes de hoje"></section>
+    <!-- Tela principal: agora (toque abre o dia), 15 dias, radar e avisos -->
+    <div id="tela-principal">
+      <section id="agora" aria-label="Previsão de agora"></section>
+      <section id="quinze" aria-label="Próximos 15 dias"></section>
+      <section id="radar-atalho" aria-label="Radar de chuva">
+        <a class="cartao atalho-radar" href="#radar">
+          <span class="atalho-ico" aria-hidden="true"><svg class="ico" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><path d="M12 12l6.4-6.4"/><circle cx="12" cy="12" r="1.2"/></svg></span>
+          <span class="atalho-texto"><strong>Radar de chuva</strong><small>Onde está chovendo agora e para onde a chuva vai nas próximas horas</small></span>
+          <svg class="ico atalho-seta" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>
+        </a>
+      </section>
+      <section id="avisos" aria-label="Avisos meteorológicos"></section>
+    </div>
+
+    <!-- Tela do dia (#dia): tudo o que é de hoje -->
+    <div id="tela-dia" hidden>
+      <header class="dia-topo">
+        <button id="dia-voltar" class="icone" aria-label="Voltar"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg></button>
+        <div class="dia-titulo"><strong>Hoje</strong><small id="dia-sub"></small></div>
+      </header>
+      <section id="hoje" aria-label="Ao longo do dia"></section>
+      <section id="chuva" aria-label="Chuva por horário"></section>
+      <section id="temperatura" aria-label="Temperatura hoje"></section>
+      <section id="aneis" aria-label="Chance de chuva e umidade"></section>
+      <section id="detalhes" aria-label="Detalhes de hoje"></section>
+    </div>
   </main>
 
   <footer class="rodape">
@@ -86,7 +97,7 @@
     </form>
   </dialog>
 
-  <script src="app.js?v=0.8.1"></script>
-  <script src="radar.js?v=0.8.1"></script>
+  <script src="app.js?v=0.9.0"></script>
+  <script src="radar.js?v=0.9.0"></script>
 </body>
 </html>

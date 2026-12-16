@@ -459,3 +459,17 @@ html, body { overscroll-behavior-y: contain; }   /* no navegador, desliga o "rec
 .puxar.girando .ico { animation: girar .8s linear infinite; opacity: 1; }
 @keyframes girar { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .puxar.girando .ico { animation-duration: 2.4s; } }
+
+/* ===== v0.9.0: tela do dia ===== */
+#tela-principal[hidden], #tela-dia[hidden] { display: none; }
+.agora-link { display: block; color: inherit; text-decoration: none; -webkit-tap-highlight-color: transparent; border-radius: var(--raio); }
+.agora-link:active { background: rgba(255, 255, 255, .06); }
+.agora-mais { display: inline-flex; align-items: center; gap: 2px; margin-top: 12px; font-size: .82rem; color: #e3ebf2;
+  padding: 5px 8px 5px 12px; border-radius: 999px; background: rgba(14, 22, 30, .35); border: 1px solid var(--borda);
+  backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); text-shadow: none; }
+.agora-mais .ico { width: 16px; height: 16px; }
+body.dia-aberto .topo, body.dia-aberto .favoritas { display: none; }
+.dia-topo { display: flex; align-items: center; gap: 12px; padding: calc(6px + env(safe-area-inset-top)) 0 14px; }
+.dia-titulo { text-shadow: var(--sombra-texto); }
+.dia-titulo strong { display: block; font-size: 1.6rem; font-weight: 700; letter-spacing: -.02em; line-height: 1.1; }
+.dia-titulo small { color: #dbe4ec; font-size: .85rem; }

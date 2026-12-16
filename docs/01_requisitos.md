@@ -84,3 +84,9 @@ Pedido: card com a previsão dos próximos 15 dias, logo depois de "Ao longo do 
 O INMET publica só 5 dias. Decisões do usuário:
 - **O card inteiro vem do Open-Meteo** (tipo de tempo pelo código da OMM, máxima, mínima, chuva em mm e chance de chuva), para ficar uniforme do 1º ao 15º dia.
 - **O card "Próximos dias" (5 dias do INMET em barras) foi removido** da tela. O widget continua usando os dias do INMET.
+
+## Alteração em 16/12/2026: tela do dia (v0.9.0)
+
+Tocar na área de "agora" (data, ícone, temperatura, descrição, máx/mín) abre a tela **Hoje** (`#dia`), com:
+Ao longo do dia, Chuva por horário, Temperatura hoje, Chance de chuva e umidade, e Detalhes de hoje.
+A tela principal fica com: agora, Próximos 15 dias, Radar de chuva e Avisos. Voltar pela seta ou pelo botão do celular.

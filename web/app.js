@@ -1,6 +1,6 @@
 "use strict";
 
-const VERSAO = "0.8.1";
+const VERSAO = "0.9.0";
 const INMET = "https://apiprevmet3.inmet.gov.br";
 const NOMINATIM = "https://nominatim.openstreetmap.org/reverse";
 // Chuva em mm por hora: o INMET não publica esse dado por município, então vem do Open-Meteo.
@@ -331,8 +331,9 @@ function renderizarPrevisao(prev, ch) {
   const umidade = Number(base.umidade_max);
   aplicarFundo(cenario(atual.resumo), ehNoite(a, base.nascer, base.ocaso));
 
+  $("dia-sub").textContent = `${primeira.slice(0, 5)} · ${(base.dia_semana || "").split("-")[0]} · ${cidade?.nome || ""}`;
   $("agora").innerHTML = `
-    <div class="agora-solto">
+    <a class="agora-solto agora-link" href="#dia" aria-label="Abrir os detalhes de hoje">
       <div class="agora-data">${esc(primeira.slice(0, 5))} · ${esc((base.dia_semana || "Hoje").split("-")[0])}
         <span class="agora-periodo">${NOMES_PERIODO[periodoAtual(a.h)] || ""}</span></div>
       <div class="agora-meio">
@@ -341,7 +342,8 @@ function renderizarPrevisao(prev, ch) {
       </div>
       <div class="agora-resumo">${esc(atual.resumo)}</div>
       <div class="agora-mm"><span>Máx <strong>${max}°</strong></span><span>Mín <strong>${min}°</strong></span></div>
-    </div>`;
+      <span class="agora-mais">Detalhes de hoje <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></span>
+    </a>`;
 
   $("hoje").innerHTML = `
     <div class="cartao">
@@ -631,6 +633,29 @@ function ligarEventos() {
   });
 }
 
+// ---------- tela do dia (#dia) ----------
+// Tocar na área de agora abre a tela do dia; Voltar (seta ou botão do celular) retorna à principal no mesmo ponto.
+let diaVeioDoApp = false, rolagemPrincipal = 0;
+function aoMudarTela() {
+  const dia = location.hash === "#dia";
+  if ($("tela-dia").hidden === !dia) return;
+  $("tela-dia").hidden = !dia;
+  $("tela-principal").hidden = dia;
+  document.body.classList.toggle("dia-aberto", dia);
+  window.scrollTo(0, dia ? 0 : rolagemPrincipal);
+}
+function fecharDia() {
+  if (location.hash !== "#dia") return;
+  if (diaVeioDoApp) history.back();
+  else { history.replaceState(null, "", location.pathname + location.search); aoMudarTela(); }
+}
+function ligarTelas() {
+  $("agora").addEventListener("click", (e) => { if (e.target.closest(".agora-link")) rolagemPrincipal = window.scrollY; });
+  $("dia-voltar").addEventListener("click", fecharDia);
+  window.addEventListener("hashchange", () => { diaVeioDoApp = location.hash === "#dia"; aoMudarTela(); });
+  aoMudarTela();
+}
+
 // ---------- puxar para atualizar ----------
 // Com a tela no topo, arrastar para baixo puxa o círculo com seta; soltando depois do limite, recarrega tudo.
 const PUXAR_LIMITE = 70, PUXAR_MAX = 110;
@@ -681,6 +706,7 @@ function ligarPuxar() {
 async function iniciar() {
   $("versao").textContent = `v${VERSAO}`;
   ligarEventos();
+  ligarTelas();
   ligarPuxar();
   aplicarFundo("parcial", ehNoite(agoraBR()));   // até a previsão chegar
   setInterval(() => { const r = $("relogio"); if (r) r.textContent = agoraBR().hora; }, 30000);
