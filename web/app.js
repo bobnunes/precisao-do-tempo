@@ -1,6 +1,6 @@
 "use strict";
 
-const VERSAO = "0.2.0";
+const VERSAO = "0.3.0";
 const INMET = "https://apiprevmet3.inmet.gov.br";
 const NOMINATIM = "https://nominatim.openstreetmap.org/reverse";
 // Chuva em mm por hora: o INMET não publica esse dado por município, então vem do Open-Meteo.
@@ -173,7 +173,7 @@ function renderizarChuva(ch) {
   const agoraH = Number(new Date().toLocaleString("en-US", { timeZone: "America/Sao_Paulo", hour: "numeric", hourCycle: "h23" }))
     + new Date().getMinutes() / 60;
   const agora = ch.dia === hojeISO ? `<line class="agora" x1="${x(agoraH)}" x2="${x(agoraH)}" y1="${cima}" y2="${y(0)}"/>
-    <text class="eixo" x="${x(agoraH) + 3}" y="${cima + 8}">agora</text>` : "";
+    <text class="eixo agora-rotulo" x="${x(agoraH) + 3}" y="${cima + 8}">agora</text>` : "";
   const resumo = total < 0.05 ? "Sem chuva prevista hoje." : `Total previsto hoje: <strong>${mmBR(total)} mm</strong>`;
   const linhasTabela = ch.mm.map((v, i) => `<tr><td>${i === 0 ? "até 0h" : `${i - 1}h–${i}h`}</td><td>${mmBR(v)} mm</td><td>${ch.chance[i] ?? "–"}%</td></tr>`).join("");
 
@@ -183,6 +183,7 @@ function renderizarChuva(ch) {
       <div class="chuva-resumo">${resumo}</div>
       <div class="area-grafico">
         <svg viewBox="0 0 ${L} ${A}" role="img" aria-label="Gráfico de chuva prevista em milímetros por hora. ${total < 0.05 ? "Sem chuva prevista." : `Total ${mmBR(total)} mm, pico de ${mmBR(pico)} mm.`}">
+          <defs><linearGradient id="grad-chuva" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#4f8dff" stop-opacity=".32"/><stop offset="1" stop-color="#4f8dff" stop-opacity="0"/></linearGradient></defs>
           ${grade}${horas}
           <path class="chuva-area" d="${area}"/>
           <path class="chuva-linha" d="${linha}"/>
