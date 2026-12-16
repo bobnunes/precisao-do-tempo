@@ -1,6 +1,6 @@
 "use strict";
 
-const VERSAO = "0.7.3";
+const VERSAO = "0.8.0";
 const INMET = "https://apiprevmet3.inmet.gov.br";
 const NOMINATIM = "https://nominatim.openstreetmap.org/reverse";
 // Chuva em mm por hora: o INMET não publica esse dado por município, então vem do Open-Meteo.
@@ -65,10 +65,11 @@ async function carregar(c) {
   atualizarFavoritas();
   status("Atualizando…");
 
-  const [prev, avisos, chuva] = await Promise.allSettled([
+  const [prev, avisos, chuva, quinze] = await Promise.allSettled([
     baixarJSON(`${INMET}/previsao/${c.id}`),
     baixarJSON(`${INMET}/avisos/ativos`),
     chuvaPorHora(c),
+    quinzeDias(c),
   ]);
 
   const cache = ler(CHAVE_CACHE + c.id, null);
@@ -76,28 +77,32 @@ async function carregar(c) {
     previsao: prev.status === "fulfilled" ? prev.value[c.id] : cache?.previsao,
     avisos: avisos.status === "fulfilled" ? avisosDaCidade(avisos.value, c.id) : cache?.avisos,
     chuva: chuva.status === "fulfilled" ? chuva.value : cache?.chuva,
+    quinze: quinze.status === "fulfilled" ? quinze.value : cache?.quinze,
     quando: (prev.status === "fulfilled" && avisos.status === "fulfilled") ? Date.now() : cache?.quando,
   };
   const falhou = prev.status === "rejected" || avisos.status === "rejected";
 
   if (!falhou) gravar(CHAVE_CACHE + c.id, dados);
+  else if (cache && (chuva.status === "fulfilled" || quinze.status === "fulfilled")) {
+    gravar(CHAVE_CACHE + c.id, { ...cache, chuva: dados.chuva, quinze: dados.quinze });
+  }
   // No app Android, manda a previsão para o widget da tela inicial (APK 1.1.0 em diante).
   if (prev.status === "fulfilled") { try { window.Android?.atualizarWidget?.(JSON.stringify(c), JSON.stringify(dados.previsao)); } catch { /* APK antigo */ } }
   if (avisos.status === "fulfilled") {
     const curtos = (dados.avisos || []).map(({ descricao, severidade, nivel, cor, inicio, fim }) => ({ descricao, severidade, nivel, cor, inicio, fim }));
     try { window.Android?.atualizarAvisosWidget?.(JSON.stringify(curtos)); } catch { /* APK antigo */ }
   }
-  else if (chuva.status === "fulfilled" && cache) gravar(CHAVE_CACHE + c.id, { ...cache, chuva: dados.chuva });
 
   if (!dados.previsao) {
     status("Sem conexão com o INMET e sem dados salvos para esta cidade.", true);
-    $("agora").innerHTML = $("temperatura").innerHTML = $("aneis").innerHTML = $("detalhes").innerHTML = $("hoje").innerHTML = $("chuva").innerHTML = $("dias").innerHTML = $("avisos").innerHTML = "";
+    $("agora").innerHTML = $("temperatura").innerHTML = $("aneis").innerHTML = $("detalhes").innerHTML = $("hoje").innerHTML = $("chuva").innerHTML = $("quinze").innerHTML = $("avisos").innerHTML = "";
     return;
   }
   renderizarAvisos(dados.avisos || []);
   renderizarTemperatura(dados.chuva);
   renderizarPrevisao(dados.previsao, dados.chuva);
   renderizarChuva(dados.chuva);
+  renderizarQuinze(dados.quinze);
   $("atualizado").textContent = dados.quando ? `atualizado ${new Date(dados.quando).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" })}` : "";
   status(falhou ? "Sem conexão: mostrando os últimos dados salvos." : "", falhou);
 }
@@ -150,6 +155,17 @@ async function chuvaPorHora(c) {
     chance: (h.precipitation_probability || []).map((v) => v ?? null),
     temp: (h.temperature_2m || []).filter((v) => v != null),
   };
+}
+
+// Previsão diária de 15 dias (o INMET publica só 5). Fonte: Open-Meteo, aprovada pelo usuário.
+async function quinzeDias(c) {
+  const { lat, lon } = await coordenadas(c);
+  const url = `${OPEN_METEO}?latitude=${lat}&longitude=${lon}&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_sum,precipitation_probability_max&timezone=America%2FSao_Paulo&forecast_days=15`;
+  const d = (await baixarJSON(url)).daily || {};
+  return (d.time || []).map((data, i) => ({
+    data, codigo: d.weather_code?.[i], max: d.temperature_2m_max?.[i], min: d.temperature_2m_min?.[i],
+    mm: d.precipitation_sum?.[i] ?? 0, chance: d.precipitation_probability_max?.[i] ?? null,
+  })).filter((x) => x.max != null && x.min != null);
 }
 
 const mmBR = (v) => v.toLocaleString("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
@@ -367,56 +383,81 @@ function renderizarPrevisao(prev, ch) {
       </div>
     </div>`;
 
-  renderizarDias(prev, datas);
 }
 
-// ---------- próximos dias: barras de mínima a máxima ----------
-let diaEscolhido = 1;
-function renderizarDias(prev, datas) {
-  const dias = datas.map((data) => {
-    const d = prev[data];
-    const ps = ["manha", "tarde", "noite"].map((p) => d[p]).filter(Boolean);
-    const ref = d.tarde || d;
-    return {
-      data, ref,
-      max: ps.length ? Math.max(...ps.map((p) => p.temp_max)) : d.temp_max,
-      min: ps.length ? Math.min(...ps.map((p) => p.temp_min)) : d.temp_min,
-    };
-  });
+// ---------- próximos 15 dias (Open-Meteo) ----------
+// Códigos de tempo da OMM (WMO) -> descrição e ícone de linha no estilo do app.
+const TEMPO_OMM = {
+  0: ["Céu limpo", "sol"], 1: ["Predomínio de sol", "sol"], 2: ["Parcialmente nublado", "solNuvem"], 3: ["Nublado", "nuvem"],
+  45: ["Nevoeiro", "neblina"], 48: ["Nevoeiro com geada", "neblina"],
+  51: ["Garoa fraca", "garoa"], 53: ["Garoa", "garoa"], 55: ["Garoa forte", "garoa"], 56: ["Garoa congelante", "garoa"], 57: ["Garoa congelante", "garoa"],
+  61: ["Chuva fraca", "chuva"], 63: ["Chuva", "chuva"], 65: ["Chuva forte", "chuva"], 66: ["Chuva congelante", "chuva"], 67: ["Chuva congelante", "chuva"],
+  71: ["Neve fraca", "neve"], 73: ["Neve", "neve"], 75: ["Neve forte", "neve"], 77: ["Grãos de neve", "neve"], 85: ["Pancadas de neve", "neve"], 86: ["Pancadas de neve", "neve"],
+  80: ["Pancadas de chuva fracas", "pancadas"], 81: ["Pancadas de chuva", "pancadas"], 82: ["Pancadas de chuva fortes", "chuva"],
+  95: ["Trovoadas", "trovoada"], 96: ["Trovoadas com granizo", "trovoada"], 99: ["Trovoadas com granizo", "trovoada"],
+};
+const NUVEM = (y = 0) => `<path class="t-nuvem" transform="translate(0 ${y})" d="M7.5 15h9.5a3.5 3.5 0 0 0 .4-7 5.5 5.5 0 0 0-10.7 1.4A2.8 2.8 0 0 0 7.5 15z"/>`;
+const SOL_PEQ = '<g class="t-sol"><circle cx="8" cy="8" r="2.6"/><path d="M8 2.6v1.2M3.2 8H2.6M4.2 4.2l.8.8M11.8 4.2l-.8.8"/></g>';
+const DESENHO_TEMPO = {
+  sol: '<g class="t-sol"><circle cx="12" cy="12" r="4"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6l1.4 1.4M17 17l1.4 1.4M5.6 18.4 7 17M17 7l1.4-1.4"/></g>',
+  solNuvem: SOL_PEQ + NUVEM(4),
+  nuvem: NUVEM(2),
+  neblina: '<path class="t-nuvem" d="M4 9h16M6 13h12M4 17h16"/>',
+  garoa: NUVEM(0) + '<path class="t-gota" d="M9 18.5v.1M12 20v.1M15 18.5v.1"/>',
+  chuva: NUVEM(0) + '<path class="t-gota" d="M9 18l-1 3M12.5 18l-1 3M16 18l-1 3"/>',
+  pancadas: SOL_PEQ + NUVEM(1) + '<path class="t-gota" d="M10.5 19l-1 2.5M14 19l-1 2.5"/>',
+  trovoada: NUVEM(0) + '<path class="t-raio" d="M12.5 16 10.5 19.5h3L11.5 23"/>',
+  neve: NUVEM(0) + '<path class="t-gota" d="M9 19.5h.1M12 21h.1M15 19.5h.1M10.5 22h.1M13.5 22h.1"/>',
+};
+const tempoOMM = (c) => TEMPO_OMM[c] || ["Sem descrição", "nuvem"];
+// Cor da temperatura (frio azul -> quente laranja), para as barras de mínima a máxima.
+const CORES_TEMP = [[5, [77, 159, 239]], [15, [99, 196, 196]], [22, [166, 214, 114]], [28, [255, 191, 105]], [34, [255, 122, 69]]];
+function corTemp(t) {
+  if (t <= CORES_TEMP[0][0]) return `rgb(${CORES_TEMP[0][1]})`;
+  for (let i = 1; i < CORES_TEMP.length; i++) {
+    const [t1, c1] = CORES_TEMP[i];
+    if (t <= t1) {
+      const [t0, c0] = CORES_TEMP[i - 1], f = (t - t0) / (t1 - t0);
+      return `rgb(${c0.map((v, k) => Math.round(v + (c1[k] - v) * f))})`;
+    }
+  }
+  return `rgb(${CORES_TEMP.at(-1)[1]})`;
+}
+const DIAS_SEMANA = ["Dom", "Seg", "Ter", "Qua", "Qui", "Sex", "Sáb"];
+
+function renderizarQuinze(dias) {
+  const el = $("quinze");
+  if (!dias?.length) { el.innerHTML = ""; return; }
   const gmax = Math.max(...dias.map((d) => d.max)), gmin = Math.min(...dias.map((d) => d.min));
   const faixa = Math.max(1, gmax - gmin);
-  if (diaEscolhido >= dias.length) diaEscolhido = 0;
-
-  const desenhar = () => {
-    const e = dias[diaEscolhido];
-    $("dias").innerHTML = `
-      <div class="cartao">
-        <div class="cabeca"><span class="titulo-cartao">Próximos dias</span><span class="sutil">mín · máx</span></div>
-        <div class="barras" role="list">
-          ${dias.map((d, i) => {
-            const topo = ((gmax - d.max) / faixa) * 100, baixo = ((d.min - gmin) / faixa) * 100;
-            return `<button class="coluna${i === diaEscolhido ? " escolhida" : ""}" data-i="${i}" role="listitem"
-                aria-label="${esc((d.ref.dia_semana || "").split("-")[0])} ${esc(d.data.slice(0, 5))}: máxima ${d.max}°, mínima ${d.min}°, ${esc(d.ref.resumo)}">
-              <span class="trilho">
-                <span class="faixa" style="top:${topo}%;bottom:${baixo}%">
-                  ${i === diaEscolhido ? `<span class="bolha">${d.max}°</span>` : ""}
-                </span>
-              </span>
-              <img src="${esc(d.ref.icone)}" alt="">
-              <span class="dia-nome">${i === 0 ? "Hoje" : esc(ABREV(d.ref.dia_semana))}</span>
-            </button>`;
-          }).join("")}
-        </div>
-        <div class="dia-detalhe">
-          <div><strong>${diaEscolhido === 0 ? "Hoje" : esc((e.ref.dia_semana || "").split("-")[0])}</strong>, ${esc(e.data.slice(0, 5))}<br><small>${esc(e.ref.resumo)}</small></div>
-          <div class="temps"><span class="max">${e.max}°</span><span class="min">${e.min}°</span></div>
-        </div>
-      </div>`;
-    $("dias").querySelectorAll(".coluna").forEach((b) => b.addEventListener("click", () => {
-      diaEscolhido = Number(b.dataset.i); desenhar();
-    }));
-  };
-  desenhar();
+  const r = Math.round;
+  el.innerHTML = `
+    <div class="cartao">
+      <div class="cabeca"><span class="titulo-cartao">Próximos ${dias.length} dias</span><span class="sutil">mín · máx</span></div>
+      <ul class="quinze" role="list">
+        ${dias.map((d, i) => {
+          const [desc, ic] = tempoOMM(d.codigo);
+          const [a, m, dd] = d.data.split("-").map(Number);
+          const nome = i === 0 ? "Hoje" : DIAS_SEMANA[new Date(a, m - 1, dd).getDay()];
+          const esq = ((d.min - gmin) / faixa) * 100, larg = Math.max(4, ((d.max - d.min) / faixa) * 100);
+          const chance = d.chance != null && d.chance >= 20 ? `<span class="q-chance">${icone("gota", "ico q-gota")}${d.chance}%</span>` : "";
+          return `<li>
+            <details class="q-dia">
+              <summary aria-label="${nome} ${dd}/${m}: ${esc(desc)}, mínima ${r(d.min)}°, máxima ${r(d.max)}°${d.chance != null ? `, chance de chuva ${d.chance}%` : ""}">
+                <span class="q-nome">${nome}<small>${String(dd).padStart(2, "0")}/${String(m).padStart(2, "0")}</small></span>
+                <svg class="q-ico" viewBox="0 0 24 24" aria-hidden="true">${DESENHO_TEMPO[ic]}</svg>
+                <span class="q-chance-caixa">${chance}</span>
+                <span class="q-min">${r(d.min)}°</span>
+                <span class="q-trilho"><span class="q-faixa" style="left:${esq}%;width:${larg}%;background:linear-gradient(90deg,${corTemp(d.min)},${corTemp(d.max)})"></span></span>
+                <span class="q-max">${r(d.max)}°</span>
+              </summary>
+              <div class="q-detalhe">${esc(desc)} · chuva ${mmBR(d.mm)} mm${d.chance != null ? ` · chance ${d.chance}%` : ""}</div>
+            </details>
+          </li>`;
+        }).join("")}
+      </ul>
+      <div class="fonte">toque num dia para ver os detalhes · previsão diária via <a href="https://open-meteo.com" target="_blank" rel="noopener">Open-Meteo</a></div>
+    </div>`;
 }
 
 // ---------- chuva por horário ----------

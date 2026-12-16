@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#0b1016">
   <title>Nimbus</title>
-  <link rel="stylesheet" href="style.css?v=0.7.3">
+  <link rel="stylesheet" href="style.css?v=0.8.0">
 </head>
 <body>
   <div id="fundo" aria-hidden="true"><div class="camada"></div><div class="camada"></div></div>
@@ -26,6 +26,7 @@
     <p id="status" class="status" role="status"></p>
     <section id="agora" aria-label="Previsão de agora"></section>
     <section id="hoje" aria-label="Ao longo do dia"></section>
+    <section id="quinze" aria-label="Próximos 15 dias"></section>
     <section id="chuva" aria-label="Chuva por horário"></section>
     <section id="radar-atalho" aria-label="Radar de chuva">
       <a class="cartao atalho-radar" href="#radar">
@@ -35,7 +36,6 @@
       </a>
     </section>
     <section id="avisos" aria-label="Avisos meteorológicos"></section>
-    <section id="dias" aria-label="Próximos dias"></section>
     <section id="temperatura" aria-label="Temperatura hoje"></section>
     <section id="aneis" aria-label="Chance de chuva e umidade"></section>
     <section id="detalhes" aria-label="Detalhes de hoje"></section>
@@ -43,7 +43,7 @@
 
   <footer class="rodape">
     Dados: <a href="https://portal.inmet.gov.br" target="_blank" rel="noopener">INMET</a> e
-    <a href="https://open-meteo.com" target="_blank" rel="noopener">Open-Meteo</a> (chuva e temperatura por hora, previsão no radar),
+    <a href="https://open-meteo.com" target="_blank" rel="noopener">Open-Meteo</a> (chuva e temperatura por hora, 15 dias, previsão no radar),
     <a href="https://www.rainviewer.com" target="_blank" rel="noopener">RainViewer</a> (radar) ·
     <span id="atualizado"></span> · Nimbus <span id="versao"></span>
   </footer>
@@ -85,7 +85,7 @@
     </form>
   </dialog>
 
-  <script src="app.js?v=0.7.3"></script>
-  <script src="radar.js?v=0.7.3"></script>
+  <script src="app.js?v=0.8.0"></script>
+  <script src="radar.js?v=0.8.0"></script>
 </body>
 </html>

@@ -77,3 +77,10 @@ Opção aprovada pelo usuário: **radar do RainViewer nas últimas 2 horas + pre
   É modelo numérico, menos detalhado que o radar; refeita ao arrastar o mapa para longe e guardada por 30 minutos.
 - Mapa de fundo: Esri "Dark Gray Canvas" (gratuito, sem chave). O CARTO foi descartado porque passou a exigir chave.
 - Biblioteca de mapa: Leaflet 1.9.4 dentro do app (web/vendor/leaflet), conferido com o pacote oficial do npm.
+
+## Alteração em 16/12/2026: previsão de 15 dias (v0.8.0)
+
+Pedido: card com a previsão dos próximos 15 dias, logo depois de "Ao longo do dia".
+O INMET publica só 5 dias. Decisões do usuário:
+- **O card inteiro vem do Open-Meteo** (tipo de tempo pelo código da OMM, máxima, mínima, chuva em mm e chance de chuva), para ficar uniforme do 1º ao 15º dia.
+- **O card "Próximos dias" (5 dias do INMET em barras) foi removido** da tela. O widget continua usando os dias do INMET.
