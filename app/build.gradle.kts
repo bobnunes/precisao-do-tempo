@@ -16,8 +16,8 @@ android {
         applicationId = "app.precisaodotempo"
         minSdk = 29
         targetSdk = 37
-        versionCode = 2
-        versionName = "0.1.0-casca"
+        versionCode = 3
+        versionName = "1.0.0"
         buildConfigField("String", "APP_URL", "\"$appUrl\"")
     }
 

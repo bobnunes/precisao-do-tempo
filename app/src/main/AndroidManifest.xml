@@ -6,6 +6,8 @@
 
     <application
         android:label="Precisão do Tempo"
+        android:icon="@mipmap/ic_launcher"
+        android:roundIcon="@mipmap/ic_launcher"
         android:theme="@style/Theme.PrecisaoDoTempo">
         <activity
             android:name=".MainActivity"

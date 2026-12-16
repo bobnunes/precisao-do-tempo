@@ -18,6 +18,9 @@ import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
+import android.widget.FrameLayout
 
 /**
  * Casca Android: mostra as telas publicadas (BuildConfig.APP_URL) numa WebView.
@@ -39,7 +42,15 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         web = WebView(this)
-        setContentView(web)
+        // O Android novo desenha o app por baixo da barra de status e da barra de navegação;
+        // a moldura recua o conteúdo para o título não ficar sob o relógio.
+        val moldura = FrameLayout(this).apply { addView(web) }
+        ViewCompat.setOnApplyWindowInsetsListener(moldura) { v, insets ->
+            val b = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
+            v.setPadding(b.left, b.top, b.right, b.bottom)
+            WindowInsetsCompat.CONSUMED
+        }
+        setContentView(moldura)
 
         web.settings.apply {
             javaScriptEnabled = true
