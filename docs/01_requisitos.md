@@ -58,3 +58,9 @@ Climatempo, previsão horária e de 15 dias, dados de estações automáticas e 
 A pedido do usuário (testar aqui no Claude e atualizar o app sem reinstalar), a proposta técnica mudou: as telas viraram um site em `web/`, publicado no GitHub Pages, e o APK virou uma casca WebView. Detalhes em `docs/03_arquitetura_hibrida.md`. Compose, Room e osmdroid saíram. Mapa: Leaflet. Cache offline: service worker + localStorage.
 
 Estado das telas web (v0.1.0): P1, A1, A2, R1 (GPS ainda não testado num aparelho), R2 e R4 parcial (último dado salvo no localStorage; falta o service worker) estão prontos. A3, A4 e R3 ainda faltam.
+
+## Alteração em 16/12/2026: chuva por horário (v0.2.0)
+
+- Novo card "Chuva por horário" entre a previsão de hoje e a dos próximos dias: gráfico de área com mm de chuva em cada hora do dia, toque para ver hora a hora (mm e chance), tabela "Ver hora a hora" e linha "agora".
+- **Exceção à regra "só INMET":** o INMET não publica chuva em mm por hora para cada município (a previsão dele tem só manhã/tarde/noite em texto). Por decisão do usuário, só este card usa o Open-Meteo (gratuito, sem chave, modelos numéricos). Avisos e previsão continuam 100% INMET. O card e o rodapé citam a fonte.
+- Coordenadas do município: geocodificação do Open-Meteo por nome + estado, preferindo a sede do município; guardadas em `pdt:coord:<IBGE>`. Pelo GPS, guarda a posição real.

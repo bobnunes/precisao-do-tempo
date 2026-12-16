@@ -6,6 +6,8 @@
   --primaria: #0b3d6b;
   --borda: #d7e0e9;
   --raio: 14px;
+  --chuva: #257de0;
+  --grade: #e3e9ef;
   color-scheme: light dark;
 }
 @media (prefers-color-scheme: dark) {
@@ -16,6 +18,8 @@
     --suave: #9aa9b8;
     --primaria: #6fb3ff;
     --borda: #2a3846;
+    --chuva: #338ced;
+    --grade: #26333f;
   }
 }
 
@@ -94,6 +98,31 @@ h2 { font-size: 1rem; margin: 18px 0 8px; color: var(--suave); font-weight: 600;
 .dia .temps { text-align: right; white-space: nowrap; }
 .dia .max { font-weight: 600; }
 .dia .min { color: var(--suave); margin-left: 6px; }
+
+/* Chuva por horário */
+.chuva-resumo { font-size: .92rem; margin-bottom: 6px; }
+.area-grafico { position: relative; }
+.grafico-chuva svg { display: block; width: 100%; height: auto; touch-action: pan-y; }
+.grafico-chuva .grade { stroke: var(--grade); stroke-width: 1; }
+.grafico-chuva .eixo { fill: var(--suave); font-size: 9px; }
+.grafico-chuva .chuva-area { fill: var(--chuva); fill-opacity: .14; }
+.grafico-chuva .chuva-linha { fill: none; stroke: var(--chuva); stroke-width: 2; stroke-linejoin: round; }
+.grafico-chuva .agora { stroke: var(--suave); stroke-width: 1.5; stroke-dasharray: 6 4; }
+.grafico-chuva .mira { stroke: var(--suave); stroke-width: 1; }
+.grafico-chuva .mira-ponto { fill: var(--chuva); stroke: var(--cartao); stroke-width: 2; }
+.grafico-chuva .alvo { fill: transparent; }
+.dica {
+  position: absolute; top: 0; pointer-events: none; white-space: nowrap;
+  background: var(--texto); color: var(--cartao); font-size: .8rem; line-height: 1.3;
+  padding: 6px 9px; border-radius: 8px;
+}
+.tabela-chuva { margin-top: 8px; font-size: .88rem; }
+.tabela-chuva summary { cursor: pointer; color: var(--primaria); }
+.tabela-chuva table { width: 100%; border-collapse: collapse; margin-top: 6px; }
+.tabela-chuva th, .tabela-chuva td { text-align: left; padding: 4px 2px; border-bottom: 1px solid var(--borda); }
+.tabela-chuva th { color: var(--suave); font-weight: 600; }
+.grafico-chuva .fonte { margin-top: 8px; font-size: .75rem; color: var(--suave); }
+.grafico-chuva .fonte a { color: inherit; }
 
 .rodape { text-align: center; color: var(--suave); font-size: .78rem; padding: 18px 14px 28px; }
 .rodape a { color: inherit; }
