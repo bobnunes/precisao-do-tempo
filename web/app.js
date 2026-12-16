@@ -1,6 +1,6 @@
 "use strict";
 
-const VERSAO = "0.8.0";
+const VERSAO = "0.8.1";
 const INMET = "https://apiprevmet3.inmet.gov.br";
 const NOMINATIM = "https://nominatim.openstreetmap.org/reverse";
 // Chuva em mm por hora: o INMET não publica esse dado por município, então vem do Open-Meteo.
@@ -631,9 +631,57 @@ function ligarEventos() {
   });
 }
 
+// ---------- puxar para atualizar ----------
+// Com a tela no topo, arrastar para baixo puxa o círculo com seta; soltando depois do limite, recarrega tudo.
+const PUXAR_LIMITE = 70, PUXAR_MAX = 110;
+let atualizandoTela = false;
+function ligarPuxar() {
+  const ind = $("puxar");
+  let y0 = null, dist = 0;
+  const podePuxar = () => window.scrollY <= 0 && !atualizandoTela && cidade
+    && !document.body.classList.contains("radar-aberto") && !$("dlg-busca").open;
+  const mostrar = (d, girar) => {
+    ind.style.setProperty("--puxado", `${d}px`);
+    ind.style.setProperty("--giro", `${girar}deg`);
+    ind.classList.toggle("pronto", d >= PUXAR_LIMITE);
+  };
+  window.addEventListener("touchstart", (e) => {
+    y0 = e.touches.length === 1 && podePuxar() ? e.touches[0].clientY : null;
+    dist = 0;
+  }, { passive: true });
+  window.addEventListener("touchmove", (e) => {
+    if (y0 == null) return;
+    const dy = e.touches[0].clientY - y0;
+    if (dy <= 0 || window.scrollY > 0) { if (dist) { dist = 0; mostrar(0, 0); ind.classList.remove("visivel"); } return; }
+    dist = Math.min(PUXAR_MAX, dy * 0.5);          // resistência: o círculo anda metade do dedo
+    ind.classList.add("visivel");
+    ind.classList.remove("solto");
+    mostrar(dist, dist * 3.2);
+    if (e.cancelable) e.preventDefault();           // segura a página parada enquanto puxa
+  }, { passive: false });
+  const soltar = async () => {
+    if (y0 == null) return;
+    y0 = null;
+    ind.classList.add("solto");
+    if (dist < PUXAR_LIMITE) { mostrar(0, 0); ind.classList.remove("visivel"); dist = 0; return; }
+    dist = 0;
+    atualizandoTela = true;
+    mostrar(60, 0);
+    ind.classList.add("girando");
+    try { await carregar(cidade); } finally {
+      atualizandoTela = false;
+      ind.classList.remove("girando", "pronto", "visivel");
+      mostrar(0, 0);
+    }
+  };
+  window.addEventListener("touchend", soltar);
+  window.addEventListener("touchcancel", soltar);
+}
+
 async function iniciar() {
   $("versao").textContent = `v${VERSAO}`;
   ligarEventos();
+  ligarPuxar();
   aplicarFundo("parcial", ehNoite(agoraBR()));   // até a previsão chegar
   setInterval(() => { const r = $("relogio"); if (r) r.textContent = agoraBR().hora; }, 30000);
   try {

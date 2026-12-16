@@ -441,3 +441,21 @@ body.radar-aberto { overflow: hidden; }
 .q-faixa { position: absolute; top: 0; bottom: 0; border-radius: 999px; }
 .q-detalhe { font-size: .8rem; color: var(--suave); padding: 0 0 10px 60px; line-height: 1.4; }
 .q-dia[open] summary .q-nome { color: var(--laranja); }
+
+/* ===== v0.8.1: puxar para atualizar ===== */
+html, body { overscroll-behavior-y: contain; }   /* no navegador, desliga o "recarregar" próprio dele */
+.puxar {
+  --puxado: 0px; --giro: 0deg;
+  position: fixed; z-index: 40; left: 50%; top: calc(env(safe-area-inset-top) - 44px);
+  width: 40px; height: 40px; margin-left: -20px; display: grid; place-items: center;
+  color: var(--texto); opacity: 0; pointer-events: none;
+  transform: translateY(var(--puxado));
+  filter: drop-shadow(0 2px 6px rgba(0, 0, 0, .5));
+}
+.puxar.visivel { opacity: 1; }
+.puxar.solto { transition: transform .25s ease, opacity .25s ease; }
+.puxar .ico { width: 28px; height: 28px; stroke-width: 2.2; transform: rotate(var(--giro)); opacity: .7; transition: opacity .15s; }
+.puxar.pronto .ico { opacity: 1; color: var(--laranja); }
+.puxar.girando .ico { animation: girar .8s linear infinite; opacity: 1; }
+@keyframes girar { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .puxar.girando .ico { animation-duration: 2.4s; } }
