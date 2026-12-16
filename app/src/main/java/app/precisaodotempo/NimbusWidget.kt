@@ -35,11 +35,24 @@ class NimbusWidget : AppWidgetProvider() {
         AtualizaWidget.agendar(ctx)
     }
 
+    // Toque no símbolo de atualizar: marca "atualizando…" e busca a previsão e os alertas agora.
+    override fun onReceive(ctx: Context, intent: Intent) {
+        if (intent.action == ACAO_ATUALIZAR) {
+            WidgetDados.marcarAtualizando(ctx, true)
+            desenharTodos(ctx)
+            AtualizaWidget.agendar(ctx)
+            return
+        }
+        super.onReceive(ctx, intent)
+    }
+
     override fun onAppWidgetOptionsChanged(ctx: Context, gerenciador: AppWidgetManager, id: Int, opcoes: Bundle) {
         gerenciador.updateAppWidget(id, montar(ctx, opcoes))   // mudou de tamanho
     }
 
     companion object {
+        const val ACAO_ATUALIZAR = "app.precisaodotempo.ATUALIZAR_WIDGET"
+
         fun desenharTodos(ctx: Context) {
             val g = AppWidgetManager.getInstance(ctx)
             for (id in g.getAppWidgetIds(ComponentName(ctx, NimbusWidget::class.java))) {
@@ -70,6 +83,12 @@ class NimbusWidget : AppWidgetProvider() {
                 PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
             )
             v.setOnClickPendingIntent(R.id.w_raiz, abrir)
+            val atualizar = PendingIntent.getBroadcast(
+                ctx, 1, Intent(ctx, NimbusWidget::class.java).setAction(ACAO_ATUALIZAR),
+                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+            )
+            v.setOnClickPendingIntent(R.id.w_atualizar, atualizar)
+            val atualizando = WidgetDados.atualizando(ctx)
 
             if (t == null) {
                 v.setImageViewResource(R.id.w_fundo, R.drawable.cena_dia_parcial)
@@ -79,6 +98,7 @@ class NimbusWidget : AppWidgetProvider() {
                 v.setTextViewText(R.id.w_maxmin, "")
                 v.setViewVisibility(R.id.w_icone, View.GONE)
                 v.setViewVisibility(R.id.w_dias, View.GONE)
+                v.setViewVisibility(R.id.w_alerta, View.GONE)
                 return v
             }
 
@@ -90,8 +110,22 @@ class NimbusWidget : AppWidgetProvider() {
             v.setTextViewText(R.id.w_maxmin, "Máx ${t.max}°  Mín ${t.min}°")
             if (t.icone != null) { v.setImageViewBitmap(R.id.w_icone, t.icone); v.setViewVisibility(R.id.w_icone, View.VISIBLE) }
             else v.setViewVisibility(R.id.w_icone, View.GONE)
-            if (t.atualizado > 0) {
+            if (atualizando) {
+                v.setTextViewText(R.id.w_hora, "atualizando…")
+            } else if (t.atualizado > 0) {
                 v.setTextViewText(R.id.w_hora, SimpleDateFormat("HH:mm", Locale.forLanguageTag("pt-BR")).format(Date(t.atualizado)))
+            }
+
+            // próximo alerta (uma linha no pé); com alerta, o resumo encolhe para uma linha
+            val al = t.alerta
+            if (al != null) {
+                v.setViewVisibility(R.id.w_alerta, View.VISIBLE)
+                v.setTextViewText(R.id.w_alerta_texto, al.texto)
+                v.setInt(R.id.w_alerta_marca, "setColorFilter", al.cor)
+                v.setInt(R.id.w_resumo, "setMaxLines", 1)
+            } else {
+                v.setViewVisibility(R.id.w_alerta, View.GONE)
+                v.setInt(R.id.w_resumo, "setMaxLines", 2)
             }
 
             // dias (os layouts médio e grande têm 3 ou 4 posições; o pequeno não tem)
@@ -120,6 +154,8 @@ class NimbusWidget : AppWidgetProvider() {
 class AtualizaWidget(ctx: Context, params: WorkerParameters) : Worker(ctx, params) {
     override fun doWork(): Result {
         val ok = runCatching { WidgetDados.baixar(applicationContext) }.getOrDefault(false)
+        runCatching { WidgetDados.baixarAvisos(applicationContext) }.getOrNull()   // sem alertas novos, mantém os salvos
+        WidgetDados.marcarAtualizando(applicationContext, false)
         NimbusWidget.desenharTodos(applicationContext)
         return if (ok || WidgetDados.cidadeId(applicationContext) == null) Result.success() else Result.retry()
     }

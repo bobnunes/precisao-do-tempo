@@ -121,4 +121,11 @@ class PonteAndroid(private val contexto: Context) {
         WidgetDados.salvar(contexto, cidadeJson, previsaoJson)
         NimbusWidget.desenharTodos(contexto)
     }
+
+    /** Avisos do INMET que atingem a cidade (já filtrados pelas telas). */
+    @JavascriptInterface
+    fun atualizarAvisosWidget(avisosJson: String) {
+        WidgetDados.salvarAvisos(contexto, avisosJson)
+        NimbusWidget.desenharTodos(contexto)
+    }
 }

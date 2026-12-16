@@ -4,10 +4,13 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.util.Base64
+import org.json.JSONArray
 import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
+import java.time.LocalDateTime
 import java.time.LocalTime
+import java.time.format.DateTimeFormatter
 import java.time.ZoneId
 
 /**
@@ -20,13 +23,16 @@ object WidgetDados {
     private const val CIDADE = "widget_cidade"      // {"id":..., "nome":..., "uf":...}
     private const val PREVISAO = "widget_previsao"  // JSON do INMET para a cidade (sem a chave do código IBGE)
     private const val QUANDO = "widget_quando"
+    private const val AVISOS = "widget_avisos"     // [{"descricao","severidade","nivel","cor","inicio","fim"}] já filtrados para a cidade
     private val FUSO: ZoneId = ZoneId.of("America/Sao_Paulo")
 
     data class Periodo(val nome: String, val max: Int, val min: Int, val resumo: String, val icone: Bitmap?)
     data class Dia(val abrev: String, val max: Int, val min: Int, val icone: Bitmap?)
+    data class Alerta(val texto: String, val cor: Int)
     data class Tela(
         val cidade: String, val uf: String, val temp: Int, val max: Int, val min: Int,
         val resumo: String, val icone: Bitmap?, val cena: String, val dias: List<Dia>, val atualizado: Long,
+        val alerta: Alerta?,
     )
 
     fun salvar(ctx: Context, cidadeJson: String?, previsaoJson: String?) {
@@ -34,6 +40,15 @@ object WidgetDados {
         if (cidadeJson != null) e.putString(CIDADE, cidadeJson)
         if (previsaoJson != null) e.putString(PREVISAO, previsaoJson).putLong(QUANDO, System.currentTimeMillis())
         e.apply()
+    }
+
+    fun marcarAtualizando(ctx: Context, sim: Boolean) {
+        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean("widget_atualizando", sim).apply()
+    }
+    fun atualizando(ctx: Context) = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean("widget_atualizando", false)
+
+    fun salvarAvisos(ctx: Context, avisosJson: String) {
+        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(AVISOS, avisosJson).apply()
     }
 
     fun cidadeId(ctx: Context): String? =
@@ -53,6 +68,66 @@ object WidgetDados {
             salvar(ctx, null, prev.toString())
             true
         } finally { con.disconnect() }
+    }
+
+    /** Baixa os avisos ativos do INMET e guarda só os que atingem a cidade salva. */
+    fun baixarAvisos(ctx: Context): Boolean {
+        val id = cidadeId(ctx) ?: return false
+        val con = URL("https://apiprevmet3.inmet.gov.br/avisos/ativos").openConnection() as HttpURLConnection
+        con.connectTimeout = 10_000; con.readTimeout = 20_000
+        con.setRequestProperty("User-Agent", "Nimbus/${BuildConfig.VERSION_NAME} (Android; widget)")
+        return try {
+            if (con.responseCode != 200) return false
+            val j = JSONObject(con.inputStream.bufferedReader().use { it.readText() })
+            val saida = JSONArray()
+            val vistos = HashSet<String>()
+            for (grupo in listOf("hoje", "futuro")) {
+                val lista = j.optJSONArray(grupo) ?: continue
+                for (i in 0 until lista.length()) {
+                    val a = lista.getJSONObject(i)
+                    if (!vistos.add(a.optString("codigo"))) continue
+                    if (a.optString("geocodes").split(",").none { it.trim() == id }) continue
+                    saida.put(JSONObject()
+                        .put("descricao", a.optString("descricao")).put("severidade", a.optString("severidade"))
+                        .put("nivel", a.optString("id_severidade")).put("cor", a.optString("aviso_cor"))
+                        .put("inicio", a.optString("inicio")).put("fim", a.optString("fim")))
+                }
+            }
+            salvarAvisos(ctx, saida.toString())
+            true
+        } finally { con.disconnect() }
+    }
+
+    /**
+     * O próximo alerta importante, um só: entre os que não terminaram, se algum já está valendo,
+     * o mais grave deles; senão, o que começa primeiro.
+     */
+    private fun proximoAlerta(json: String?): Alerta? {
+        val lista = runCatching { JSONArray(json ?: return null) }.getOrNull() ?: return null
+        val agora = LocalDateTime.now(FUSO)
+        val fmt = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm")
+        data class A(val o: JSONObject, val ini: LocalDateTime, val fim: LocalDateTime, val nivel: Int)
+        val validos = (0 until lista.length()).mapNotNull { i ->
+            val o = lista.getJSONObject(i)
+            val ini = runCatching { LocalDateTime.parse(o.optString("inicio").take(16), fmt) }.getOrNull() ?: return@mapNotNull null
+            val fim = runCatching { LocalDateTime.parse(o.optString("fim").take(16), fmt) }.getOrNull() ?: return@mapNotNull null
+            if (fim.isBefore(agora)) null else A(o, ini, fim, o.optString("nivel").toIntOrNull() ?: 0)
+        }
+        val valendo = validos.filter { !it.ini.isAfter(agora) }
+        val escolhido = if (valendo.isNotEmpty()) valendo.sortedWith(compareByDescending<A> { it.nivel }.thenBy { it.fim }).first()
+                        else validos.sortedWith(compareBy<A> { it.ini }.thenByDescending { it.nivel }).firstOrNull()
+                        ?: return null
+        val hoje = agora.toLocalDate()
+        val hm = DateTimeFormatter.ofPattern("HH:mm")
+        val dm = DateTimeFormatter.ofPattern("dd/MM")
+        fun dia(d: LocalDateTime) = when (d.toLocalDate()) {
+            hoje -> ""; hoje.plusDays(1) -> "amanhã "; else -> "${d.format(dm)} "
+        }
+        val quando = if (valendo.isNotEmpty()) "até ${dia(escolhido.fim)}${escolhido.fim.format(hm)}"
+                     else if (escolhido.ini.toLocalDate() == hoje) "a partir das ${escolhido.ini.format(hm)}"
+                     else "${dia(escolhido.ini).trim()} às ${escolhido.ini.format(hm)}"
+        val cor = runCatching { android.graphics.Color.parseColor(escolhido.o.optString("cor")) }.getOrDefault(0xFFFFD400.toInt())
+        return Alerta("${escolhido.o.optString("descricao")} · ${escolhido.o.optString("severidade")} · $quando", cor)
     }
 
     fun tela(ctx: Context): Tela? {
@@ -87,6 +162,7 @@ object WidgetDados {
             resumo = atual.resumo, icone = atual.icone,
             cena = "cena_${if (noite) "noite" else "dia"}_${cenario(atual.resumo)}",
             dias = dias, atualizado = p.getLong(QUANDO, 0),
+            alerta = proximoAlerta(p.getString(AVISOS, null)),
         )
     }
 
