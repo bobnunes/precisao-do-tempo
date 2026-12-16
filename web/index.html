@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#0b1016">
   <title>Nimbus</title>
-  <link rel="stylesheet" href="style.css?v=0.6.1">
+  <link rel="stylesheet" href="style.css?v=0.7.1">
 </head>
 <body>
   <div id="fundo" aria-hidden="true"><div class="camada"></div><div class="camada"></div></div>
@@ -27,6 +27,13 @@
     <section id="agora" aria-label="Previsão de agora"></section>
     <section id="hoje" aria-label="Ao longo do dia"></section>
     <section id="chuva" aria-label="Chuva por horário"></section>
+    <section id="radar-atalho" aria-label="Radar de chuva">
+      <a class="cartao atalho-radar" href="#radar">
+        <span class="atalho-ico" aria-hidden="true"><svg class="ico" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><path d="M12 12l6.4-6.4"/><circle cx="12" cy="12" r="1.2"/></svg></span>
+        <span class="atalho-texto"><strong>Radar de chuva</strong><small>Onde está chovendo agora e para onde a chuva vai nas próximas horas</small></span>
+        <svg class="ico atalho-seta" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>
+      </a>
+    </section>
     <section id="avisos" aria-label="Avisos meteorológicos"></section>
     <section id="dias" aria-label="Próximos dias"></section>
     <section id="temperatura" aria-label="Temperatura hoje"></section>
@@ -36,9 +43,39 @@
 
   <footer class="rodape">
     Dados: <a href="https://portal.inmet.gov.br" target="_blank" rel="noopener">INMET</a> e
-    <a href="https://open-meteo.com" target="_blank" rel="noopener">Open-Meteo</a> (chuva e temperatura por hora) ·
+    <a href="https://open-meteo.com" target="_blank" rel="noopener">Open-Meteo</a> (chuva e temperatura por hora, previsão no radar),
+    <a href="https://www.rainviewer.com" target="_blank" rel="noopener">RainViewer</a> (radar) ·
     <span id="atualizado"></span> · Nimbus <span id="versao"></span>
   </footer>
+
+  <section id="tela-radar" class="tela-radar" hidden aria-label="Radar de chuva">
+    <div id="radar-mapa" class="radar-mapa"></div>
+    <header class="radar-topo">
+      <button id="radar-voltar" class="icone" aria-label="Voltar"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg></button>
+      <div class="radar-titulo"><strong>Radar de chuva</strong><small id="radar-cidade"></small></div>
+      <button id="radar-centro" class="icone" aria-label="Centralizar na cidade"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/></svg></button>
+    </header>
+    <p id="radar-aviso" class="radar-aviso" hidden></p>
+    <div class="radar-painel">
+      <div class="radar-linha">
+        <button id="radar-play" class="radar-play" aria-label="Animar">
+          <svg class="ico so-play" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l10.5-6.5z" fill="currentColor"/></svg>
+          <svg class="ico so-pausa" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14M16 5v14"/></svg>
+        </button>
+        <div class="radar-quando">
+          <span id="radar-tipo" class="radar-tipo">Radar</span>
+          <strong id="radar-hora">--:--</strong>
+          <small id="radar-rel"></small>
+        </div>
+      </div>
+      <input id="radar-barra" class="radar-barra" type="range" min="0" max="0" value="0" step="1" aria-label="Momento mostrado no mapa">
+      <div id="radar-trilho-rotulos" class="radar-trilho-rotulos"></div>
+      <div class="radar-legenda" aria-label="Intensidade da chuva">
+        <div class="legenda-cores"></div>
+        <div class="legenda-rotulos"><span>Fraca</span><span>Moderada</span><span>Forte</span><span>Muito forte</span></div>
+      </div>
+    </div>
+  </section>
 
   <dialog id="dlg-busca">
     <form method="dialog" class="busca">
@@ -48,6 +85,7 @@
     </form>
   </dialog>
 
-  <script src="app.js?v=0.6.1"></script>
+  <script src="app.js?v=0.7.1"></script>
+  <script src="radar.js?v=0.7.1"></script>
 </body>
 </html>

@@ -64,3 +64,16 @@ Estado das telas web (v0.1.0): P1, A1, A2, R1 (GPS ainda não testado num aparel
 - Novo card "Chuva por horário" entre a previsão de hoje e a dos próximos dias: gráfico de área com mm de chuva em cada hora do dia, toque para ver hora a hora (mm e chance), tabela "Ver hora a hora" e linha "agora".
 - **Exceção à regra "só INMET":** o INMET não publica chuva em mm por hora para cada município (a previsão dele tem só manhã/tarde/noite em texto). Por decisão do usuário, só este card usa o Open-Meteo (gratuito, sem chave, modelos numéricos). Avisos e previsão continuam 100% INMET. O card e o rodapé citam a fonte.
 - Coordenadas do município: geocodificação do Open-Meteo por nome + estado, preferindo a sede do município; guardadas em `pdt:coord:<IBGE>`. Pelo GPS, guarda a posição real.
+
+## Alteração em 16/12/2026: radar de chuva (v0.7.1)
+
+Pedido: tela de radar parecida com a do RainViewer, mostrando onde a chuva está e para onde vai.
+O INMET não publica radar aberto, e a versão gratuita do RainViewer deixou de ter previsão.
+Opção aprovada pelo usuário: **radar do RainViewer nas últimas 2 horas + previsão do Open-Meteo nas próximas 8 horas**.
+
+- Radar: RainViewer (gratuito, sem chave), quadros de 10 em 10 minutos, zoom máximo 7, esquema de cores "Universal Blue".
+  A cobertura depende dos radares existentes: boa no Sul, Sudeste e parte do Nordeste, com falhas no Norte e Centro-Oeste.
+- Previsão: Open-Meteo em grade de 21 × 15 pontos em volta do centro do mapa, de hora em hora, desenhada com a mesma escala de cores do radar.
+  É modelo numérico, menos detalhado que o radar; refeita ao arrastar o mapa para longe e guardada por 30 minutos.
+- Mapa de fundo: Esri "Dark Gray Canvas" (gratuito, sem chave). O CARTO foi descartado porque passou a exigir chave.
+- Biblioteca de mapa: Leaflet 1.9.4 dentro do app (web/vendor/leaflet), conferido com o pacote oficial do npm.
