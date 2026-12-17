@@ -182,10 +182,11 @@ object WidgetDados {
         val regras = listOf(
             Regex("granizo") to "granizo",
             Regex("trovoada") to "tempestade",
-            Regex("neve|nevoeiro|n[eé]voa") to "neblina",
+            Regex("neve") to "neve",
+            Regex("nevoeiro|n[eé]voa") to "neblina",
             Regex("pancada") to "chuva_forte",
             Regex("chuv") to "chuvoso",
-            Regex("geada") to "ensolarado",
+            Regex("geada") to "geada",
             Regex("parcialmente|poucas nuvens|muitas nuvens") to "parcial",
             Regex("encoberto|nublado") to "nublado",
             Regex("claro") to "ensolarado",
