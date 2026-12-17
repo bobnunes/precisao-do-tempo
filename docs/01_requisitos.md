@@ -109,3 +109,13 @@ Recursos:
 9. **Compartilhar** a previsão como imagem (no APK abre o menu de compartilhar do Android).
 
 As notificações são configuradas pelo sino no topo (só aparece no APK 1.3.0) e seguem a cidade aberta no app.
+
+## v0.11.0 — Pressão atmosférica (tela "Hoje")
+
+- Card novo depois de "Vento e sensação térmica": pressão de agora (hPa, ao nível do mar), tendência e o que ela significa para o tempo.
+- Fonte: Open-Meteo (`pressure_msl` por hora). Aprovado pelo usuário: a previsão do INMET não traz pressão e os dados das estações exigem chave de acesso.
+- A tendência compara com **12 horas atrás**, não 3 h: no Brasil a pressão oscila 2 a 3 hPa todo dia (maré atmosférica), o que faria um "subindo/caindo" falso.
+  - Estável: variação menor que 2 hPa; Subindo/Caindo: 2 a 5 hPa; rápido: mais de 5 hPa.
+  - Nível: alta ≥ 1020 hPa, baixa ≤ 1008 hPa.
+- Mostra um gráfico pequeno de 12 h antes (linha cheia) a 12 h depois (tracejada), a frase do significado, a tendência das próximas 12 h e um "Como ler a pressão" que abre ao tocar.
+- Dado guardado no aparelho por até 3 h.

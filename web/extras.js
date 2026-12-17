@@ -1,5 +1,5 @@
-// Nimbus: recursos da v0.10.0, separados do app.js.
-// Chuva chegando, vento e sensação, UV e qualidade do ar, sol e lua, suas cidades,
+// Nimbus: recursos da v0.10.0 em diante, separados do app.js.
+// Chuva chegando, vento e sensação, pressão atmosférica (v0.11.0), UV e qualidade do ar, sol e lua, suas cidades,
 // compartilhar a previsão, tela de notificações (só no APK) e funcionamento sem internet.
 // Usa as funções globais do app.js ($, esc, ler, gravar, baixarJSON, coordenadas, agoraBR...).
 "use strict";
@@ -23,22 +23,27 @@ async function carregarExtras(c, dados) {
   coordenadas(c).then(({ lat, lon }) => { try { window.Android?.salvarLocal?.(lat, lon); } catch { /* APK antigo */ } }).catch(() => {});
 
   const salvo = ler(CHAVE_EXTRA + c.id, null);
-  const [prox, ar] = await Promise.allSettled([chuvaProxima(c), qualidadeDoAr(c)]);
+  if (salvo?.pressao && Date.now() - (salvo.quandoPressao || 0) < 3 * 3600000) renderizarPressao(salvo.pressao);
+  const [prox, ar, pres] = await Promise.allSettled([chuvaProxima(c), qualidadeDoAr(c), pressaoAtmosferica(c)]);
   if (cidade?.id !== c.id) return;                     // trocou de cidade enquanto baixava
   const extra = {
     proxima: prox.status === "fulfilled" ? prox.value : salvo?.proxima,
     ar: ar.status === "fulfilled" ? ar.value : salvo?.ar,
     quando: prox.status === "fulfilled" ? Date.now() : salvo?.quando,
+    pressao: pres.status === "fulfilled" ? pres.value : salvo?.pressao,
+    quandoPressao: pres.status === "fulfilled" ? Date.now() : salvo?.quandoPressao,
   };
   gravar(CHAVE_EXTRA + c.id, extra);
   // Chuva de 15 em 15 min só vale se for recente; dado velho engana mais do que ajuda.
   renderizarChuvaAgora(extra.quando && Date.now() - extra.quando < 45 * 60000 ? extra.proxima : null);
   renderizarUvAr(dados.chuva, extra.ar);
+  // Pressão de mais de 3 h atrás já não diz se está subindo ou descendo agora.
+  renderizarPressao(extra.quandoPressao && Date.now() - extra.quandoPressao < 3 * 3600000 ? extra.pressao : null);
   renderizarCidades();
 }
 
 function limparExtras() {
-  for (const id of ["chuva-agora", "vento", "uv-ar", "sol-lua", "cidades"]) $(id).innerHTML = "";
+  for (const id of ["chuva-agora", "vento", "pressao", "uv-ar", "sol-lua", "cidades"]) $(id).innerHTML = "";
 }
 
 function baseDoDia(prev) {
@@ -130,6 +135,79 @@ function renderizarVento(ch) {
       </div>
       <div class="vh-legenda"><span>sensação</span><span>vento · rajada (km/h)</span></div>
       <div class="fonte">a seta aponta para onde o vento sopra · modelo numérico via <a href="https://open-meteo.com" target="_blank" rel="noopener">Open-Meteo</a></div>
+    </div>`;
+}
+
+// ---------- pressão atmosférica (Open-Meteo, por hora, ao nível do mar) ----------
+// No Brasil a pressão sobe e desce uns 2 a 3 hPa todo dia sozinha (maré atmosférica: picos perto
+// das 10h e 22h, vales perto das 4h e 16h). Comparar com 12 h atrás cancela esse vaivém e mostra
+// a mudança que vem do tempo de verdade.
+async function pressaoAtmosferica(c) {
+  const { lat, lon } = await coordenadas(c);
+  const h = (await baixarJSON(`${OPEN_METEO}?latitude=${lat}&longitude=${lon}&hourly=pressure_msl&past_days=1&forecast_days=2&timezone=America%2FSao_Paulo`)).hourly || {};
+  const p = Object.fromEntries(new Intl.DateTimeFormat("en-CA", { timeZone: "America/Sao_Paulo",
+    year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", hourCycle: "h23" }).formatToParts(new Date()).map((x) => [x.type, x.value]));
+  const i = (h.time || []).indexOf(`${p.year}-${p.month}-${p.day}T${p.hour}:00`);
+  const v = h.pressure_msl || [];
+  if (i < 12 || v[i] == null || v[i - 12] == null) throw new Error("sem pressão");
+  // de 12 h atrás até 12 h à frente, para o gráfico; o índice 12 é "agora"
+  return { hora: Number(p.hour), serie: v.slice(i - 12, i + 13).map((x) => x ?? null) };
+}
+
+// [limite da variação em 12 h (hPa), nome, seta]
+const TENDENCIAS = [[-5, "Caindo rápido", "↓"], [-2, "Caindo", "↘"], [2, "Estável", "→"], [5, "Subindo", "↗"], [Infinity, "Subindo rápido", "↑"]];
+function significadoPressao(atual, delta) {
+  const nivelP = atual >= 1020 ? "alta" : atual <= 1008 ? "baixa" : "normal";
+  if (delta <= -5) return ["O tempo deve piorar logo.", "Queda rápida costuma anunciar frente fria ou temporal: chuva, vento forte e, às vezes, trovoadas nas próximas horas."];
+  if (delta <= -2) return ["O tempo tende a piorar.", "Com a pressão caindo, as nuvens aumentam e a chance de chuva cresce ao longo do dia."];
+  if (delta >= 5) return ["O tempo deve melhorar, mas com vento.", "Subida rápida costuma vir depois da passagem de uma frente: o céu abre, a temperatura cai e pode ventar forte."];
+  if (delta >= 2) return ["O tempo tende a melhorar.", "Com a pressão subindo, o ar fica mais seco e estável: menos nuvens e menos chance de chuva."];
+  if (nivelP === "alta") return ["O tempo firme deve continuar.", "Pressão alta e parada indica ar estável: céu mais limpo e pouca chance de chuva."];
+  if (nivelP === "baixa") return ["O tempo instável deve continuar.", "Pressão baixa e parada favorece nuvens e pancadas de chuva, principalmente à tarde."];
+  return ["Sem mudança grande à vista.", "A pressão está normal e sem variação: o tempo deve seguir parecido com o de agora."];
+}
+
+function renderizarPressao(dado) {
+  const el = $("pressao");
+  const s = dado?.serie || [];
+  if (s.length < 13 || s[12] == null || s[0] == null) { el.innerHTML = ""; return; }
+  const atual = s[12], delta = atual - s[0];
+  const [, nome, seta] = TENDENCIAS.find(([lim]) => delta <= lim);
+  const [frase, explica] = significadoPressao(atual, delta);
+  const futuro = s.slice(12).filter((x) => x != null);
+  const dFut = futuro.length > 1 ? futuro.at(-1) - atual : null;
+  const proximas = dFut == null ? "" : Math.abs(dFut) < 2 ? "Nas próximas 12 horas deve ficar estável." :
+    dFut > 0 ? "Nas próximas 12 horas deve continuar subindo." : "Nas próximas 12 horas deve continuar caindo.";
+  const fmt = (x, d = 0) => x.toLocaleString("pt-BR", { minimumFractionDigits: d, maximumFractionDigits: d, useGrouping: false });
+  // gráfico pequeno: 12 h antes (linha cheia), 12 h depois (tracejada)
+  const W = 300, H = 64, val = s.filter((x) => x != null);
+  let lo = Math.min(...val), hi = Math.max(...val);
+  if (hi - lo < 8) { const m = (hi + lo) / 2; lo = m - 4; hi = m + 4; }   // escala mínima de 8 hPa: variação pequena parece pequena
+  const X = (i) => 6 + (i / 24) * (W - 12), Y = (x) => 6 + (1 - (x - lo) / (hi - lo)) * (H - 12);
+  const linha = (a, b) => s.slice(a, b + 1).map((x, k) => (x == null ? "" : `${k ? "L" : "M"}${X(a + k).toFixed(1)} ${Y(x).toFixed(1)}`)).join(" ");
+  const hAntes = (dado.hora + 12) % 24, hDepois = (dado.hora + 12) % 24;
+  el.innerHTML = `
+    <div class="cartao">
+      <div class="cabeca"><span class="titulo-cartao">Pressão atmosférica</span><span class="sutil">agora</span></div>
+      <div class="pres-topo">
+        <div class="nivel-num"><strong>${fmt(atual)}</strong><span class="pres-un">hPa</span></div>
+        <span class="pres-tend" aria-label="${nome}: ${delta >= 0 ? "mais" : "menos"} ${fmt(Math.abs(delta), 1)} hectopascais que 12 horas atrás">
+          <b aria-hidden="true">${seta}</b>${nome}<small>${delta >= 0 ? "+" : "−"}${fmt(Math.abs(delta), 1)} hPa em 12 h</small></span>
+      </div>
+      <svg class="pres-graf" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="img" aria-label="Pressão de 12 horas atrás até 12 horas à frente: ${fmt(s[0])} hPa às ${hAntes}h, ${fmt(atual)} hPa agora${s[24] != null ? `, ${fmt(s[24])} hPa às ${hDepois}h` : ""}">
+        <path class="pres-passado" d="${linha(0, 12)}"/>
+        <path class="pres-futuro" d="${linha(12, 24)}"/>
+        <circle cx="${X(12)}" cy="${Y(atual)}" r="4.5" class="pres-ponto"/>
+      </svg>
+      <div class="pres-eixo"><span>${hAntes}h${dado.hora < 12 ? " · ontem" : ""}</span><span>agora</span><span>${hDepois}h${dado.hora >= 12 ? " · amanhã" : ""}</span></div>
+      <p class="pres-frase"><strong>${frase}</strong> ${explica}</p>
+      ${proximas ? `<p class="pres-prox">${proximas}</p>` : ""}
+      <details class="pres-ajuda"><summary>Como ler a pressão</summary>
+        <p>A pressão é o peso do ar sobre a cidade. <strong>Subindo</strong>, o ar desce e seca, e o tempo tende a firmar. <strong>Caindo</strong>, o ar sobe e forma nuvens, e o tempo tende a piorar. Quanto mais rápida a mudança, mais rápida e forte a mudança no tempo.</p>
+        <p>Valores ao nível do mar: perto de 1013 hPa é normal; acima de 1020 hPa é alta (tempo firme); abaixo de 1008 hPa é baixa (tempo instável).</p>
+        <p>A comparação é com 12 horas atrás porque a pressão sobe e desce um pouco todo dia sozinha, sem mudar o tempo.</p>
+      </details>
+      <div class="fonte">modelo numérico via <a href="https://open-meteo.com" target="_blank" rel="noopener">Open-Meteo</a> · linha tracejada = previsão</div>
     </div>`;
 }
 

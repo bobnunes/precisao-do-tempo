@@ -563,3 +563,23 @@ body.dia-aberto .topo, body.dia-aberto .favoritas { display: none; }
   background: rgba(14, 22, 30, .35); border: 1px solid var(--borda); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); }
 .btn-compartilhar .ico { width: 16px; height: 16px; }
 .btn-compartilhar[disabled] { opacity: .5; }
+
+/* ---------- v0.11.0: pressão atmosférica ---------- */
+.pres-topo { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.pres-topo .nivel-num { margin-top: 0; }
+.pres-un { font-size: .9rem; color: #c9d4de; }
+.pres-tend { display: grid; grid-template-columns: auto 1fr; column-gap: 6px; align-items: center; text-align: right;
+  font-size: .95rem; font-weight: 600; }
+.pres-tend b { font-size: 1.3rem; line-height: 1; grid-row: span 2; color: var(--destaque, #ffbf69); }
+.pres-tend small { grid-column: 2; font-weight: 400; font-size: .74rem; color: #c9d4de; }
+.pres-graf { display: block; width: 100%; height: 64px; margin: 14px 0 4px; overflow: visible; }
+.pres-passado, .pres-futuro { fill: none; stroke: #e8eef4; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
+.pres-futuro { stroke-dasharray: 4 5; opacity: .6; }
+.pres-ponto { fill: var(--destaque, #ffbf69); stroke: rgba(10, 20, 30, .7); stroke-width: 2; }
+.pres-eixo { display: flex; justify-content: space-between; font-size: .72rem; color: #b9c5d0; }
+.pres-frase { margin: 12px 0 4px; font-size: .9rem; line-height: 1.45; color: #dbe4ec; }
+.pres-frase strong { color: var(--texto); }
+.pres-prox { margin: 0 0 8px; font-size: .82rem; color: #c9d4de; }
+.pres-ajuda { margin: 6px 0 4px; font-size: .82rem; color: #c9d4de; }
+.pres-ajuda summary { cursor: pointer; color: var(--texto); font-weight: 600; padding: 4px 0; }
+.pres-ajuda p { margin: 6px 0; line-height: 1.45; }
