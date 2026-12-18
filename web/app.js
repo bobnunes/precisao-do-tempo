@@ -1,6 +1,6 @@
 "use strict";
 
-const VERSAO = "0.12.3";
+const VERSAO = "0.13.0";
 const INMET = "https://apiprevmet3.inmet.gov.br";
 const NOMINATIM = "https://nominatim.openstreetmap.org/reverse";
 // Chuva em mm por hora: o INMET não publica esse dado por município, então vem do Open-Meteo.
@@ -461,12 +461,137 @@ function renderizarQuinze(dias) {
                 <span class="q-max">${r(d.max)}°</span>
               </summary>
               <div class="q-detalhe">${esc(desc)} · chuva ${mmBR(d.mm)} mm${d.chance != null ? ` · chance ${d.chance}%` : ""}</div>
+              <div class="q-horas" data-data="${d.data}"></div>
             </details>
           </li>`;
         }).join("")}
       </ul>
-      <div class="fonte">toque num dia para ver os detalhes · previsão diária via <a href="https://open-meteo.com" target="_blank" rel="noopener">Open-Meteo</a></div>
+      <div class="fonte">toque num dia para ver a previsão hora a hora · via <a href="https://open-meteo.com" target="_blank" rel="noopener">Open-Meteo</a></div>
     </div>`;
+  el.querySelectorAll("details.q-dia").forEach((det) => det.addEventListener("toggle", () => { if (det.open) abrirHorasDoDia(det); }));
+}
+
+// ---------- hora a hora de um dia dos 15 (v0.13.0) ----------
+// Ao abrir um dia: céu a cada 2 horas, linha da temperatura e barras de chuva por hora. Fonte: Open-Meteo.
+const horasGuardadas = new Map();
+async function horasDaData(c, data) {
+  const chave = `${c.id}:${data}`, salvo = horasGuardadas.get(chave);
+  if (salvo && Date.now() - salvo.em < 30 * 60e3) return salvo.v;
+  const { lat, lon } = await coordenadas(c);
+  const url = `${OPEN_METEO}?latitude=${lat}&longitude=${lon}&hourly=weather_code,temperature_2m,precipitation,precipitation_probability,is_day&timezone=America%2FSao_Paulo&start_date=${data}&end_date=${data}`;
+  const h = (await baixarJSON(url)).hourly || {};
+  const v = (h.time || []).map((t, i) => ({
+    hora: Number(t.slice(11, 13)), codigo: h.weather_code?.[i], temp: h.temperature_2m?.[i],
+    mm: h.precipitation?.[i] ?? 0, chance: h.precipitation_probability?.[i] ?? null, dia: h.is_day?.[i] === 1,
+  })).filter((x) => x.temp != null);
+  horasGuardadas.set(chave, { em: Date.now(), v });
+  return v;
+}
+
+// À noite o sol vira lua.
+const DESENHO_LUA = '<path class="t-lua" d="M14.5 4.5a7.5 7.5 0 1 0 5 12.6A6.2 6.2 0 0 1 14.5 4.5z"/>';
+const DESENHO_LUA_PEQ = '<path class="t-lua" d="M8.4 2.8a3.8 3.8 0 1 0 3.2 5.6A3.1 3.1 0 0 1 8.4 2.8z"/>';
+function desenhoCeu(ic, dia) {
+  if (dia) return DESENHO_TEMPO[ic];
+  if (ic === "sol") return DESENHO_LUA;
+  if (ic === "solNuvem") return DESENHO_LUA_PEQ + NUVEM(4);
+  if (ic === "pancadas") return DESENHO_TEMPO.pancadas.replace(SOL_PEQ, DESENHO_LUA_PEQ);
+  return DESENHO_TEMPO[ic];
+}
+
+async function abrirHorasDoDia(det) {
+  const caixa = det.querySelector(".q-horas");
+  if (!caixa || caixa.dataset.pronto === cidade?.id) return;
+  caixa.innerHTML = '<p class="q-horas-aviso">Carregando a previsão hora a hora…</p>';
+  try {
+    const horas = await horasDaData(cidade, caixa.dataset.data);
+    if (horas.length < 24) throw new Error("dia incompleto");
+    desenharHorasDoDia(caixa, horas, caixa.dataset.data);
+    caixa.dataset.pronto = cidade.id;
+  } catch {
+    caixa.innerHTML = '<p class="q-horas-aviso">Não foi possível carregar a previsão hora a hora. Feche e abra o dia de novo para tentar outra vez.</p>';
+  }
+}
+
+function desenharHorasDoDia(caixa, horas, data) {
+  const L = 320, A = 170, esq = 4, dir = 4, w = L - esq - dir;
+  const x = (hh) => esq + ((hh + 0.5) / 24) * w;
+  const r = Math.round;
+  // Temperatura: faixa de 40 a 80 px.
+  const temps = horas.map((h) => h.temp);
+  const tmax = Math.max(...temps), tmin = Math.min(...temps), faixaT = Math.max(4, tmax - tmin);
+  const tTopo = 44, tBase = 84;
+  const yT = (t) => tBase - ((t - tmin) / faixaT) * (tBase - tTopo);
+  const pts = horas.map((h) => [x(h.hora), yT(h.temp)]);
+  const linha = pts.reduce((d, [px, py], i) => {
+    if (!i) return `M${px.toFixed(1)},${py.toFixed(1)}`;
+    const [x0, y0] = pts[i - 1], cx = (x0 + px) / 2;
+    return `${d} C${cx.toFixed(1)},${y0.toFixed(1)} ${cx.toFixed(1)},${py.toFixed(1)} ${px.toFixed(1)},${py.toFixed(1)}`;
+  }, "");
+  // Chuva: barras por hora, de 96 a 128 px; escala mínima de 2 mm para garoa não parecer temporal.
+  const cBase = 132, cAlt = 32;
+  const picoMm = Math.max(...horas.map((h) => h.mm));
+  const topoMm = Math.max(2, picoMm);
+  const largBarra = w / 24 - 3;
+  const barras = horas.filter((h) => h.mm >= 0.05).map((h) => {
+    const alt = Math.max(2, (h.mm / topoMm) * cAlt);
+    return `<rect class="qh-barra" x="${(x(h.hora) - largBarra / 2).toFixed(1)}" y="${(cBase - alt).toFixed(1)}" width="${largBarra.toFixed(1)}" height="${alt.toFixed(1)}" rx="2"/>`;
+  }).join("");
+  const totalMm = horas.reduce((a, h) => a + h.mm, 0);
+  const semChuva = totalMm < 0.05 ? `<text class="eixo" x="${L / 2}" y="${cBase - 10}" text-anchor="middle">sem chuva prevista</text>` : "";
+  // A cada 2 horas: ícone do céu (o tempo mais forte das duas horas), temperatura e hora.
+  const colunas = [];
+  for (let hh = 0; hh < 24; hh += 2) {
+    const par = horas.filter((h) => h.hora === hh || h.hora === hh + 1);
+    const pior = par.reduce((a, b) => ((b.codigo ?? 0) > (a.codigo ?? 0) ? b : a), par[0]);
+    const [, ic] = tempoOMM(pior.codigo);
+    const h0 = horas.find((h) => h.hora === hh);
+    const chance = Math.max(...par.map((h) => h.chance ?? 0));
+    colunas.push(`
+      <svg class="q-ico" x="${(x(hh) - 11).toFixed(1)}" y="1" width="22" height="22" viewBox="0 0 24 24">${desenhoCeu(ic, pior.dia)}</svg>
+      <text class="qh-temp" x="${x(hh).toFixed(1)}" y="${(yT(h0.temp) - 6).toFixed(1)}" text-anchor="middle">${r(h0.temp)}°</text>
+      <circle class="qh-ponto" cx="${x(hh).toFixed(1)}" cy="${yT(h0.temp).toFixed(1)}" r="2.5"/>
+      ${chance >= 20 ? `<text class="eixo" x="${x(hh).toFixed(1)}" y="${cBase + 12}" text-anchor="middle">${chance}%</text>` : ""}
+      <text class="eixo" x="${x(hh).toFixed(1)}" y="${A - 4}" text-anchor="middle">${hh}h</text>`);
+  }
+  const hojeISO = new Date().toLocaleDateString("sv-SE", { timeZone: "America/Sao_Paulo" });
+  const a = agoraBR(), agoraH = a.h + a.m / 60 - 0.5;
+  const agora = data === hojeISO ? `<line class="agora" x1="${x(agoraH)}" x2="${x(agoraH)}" y1="26" y2="${cBase}"/>` : "";
+  const resumo = `Temperatura de ${r(tmin)}° a ${r(tmax)}°. ${totalMm < 0.05 ? "Sem chuva prevista." : `Chuva total de ${mmBR(totalMm)} mm.`}`;
+
+  caixa.innerHTML = `
+    <div class="area-grafico qh">
+      <svg viewBox="0 0 ${L} ${A}" role="img" aria-label="Previsão hora a hora. ${resumo}">
+        <line class="grade" x1="${esq}" x2="${L - dir}" y1="${cBase}" y2="${cBase}"/>
+        ${agora}
+        <path class="qh-linha" d="${linha}" style="stroke:url(#qh-grad-${data})"/>
+        <defs><linearGradient id="qh-grad-${data}" x1="0" y1="${tBase}" x2="0" y2="${tTopo}" gradientUnits="userSpaceOnUse">
+          <stop offset="0" stop-color="${corTemp(tmin)}"/><stop offset="1" stop-color="${corTemp(tmax)}"/></linearGradient></defs>
+        ${barras}${semChuva}${colunas.join("")}
+        <line class="mira" y1="26" y2="${cBase}" x1="0" x2="0" visibility="hidden"/>
+        <rect class="alvo" x="${esq}" y="0" width="${w}" height="${A}"/>
+      </svg>
+      <div class="dica" hidden></div>
+    </div>
+    <p class="q-horas-legenda"><span><span class="qh-chave-temp"></span>temperatura</span><span><span class="qh-chave-chuva"></span>chuva em cada hora</span><span class="qh-toque">toque no gráfico para ver cada hora</span></p>`;
+
+  const svg = caixa.querySelector("svg"), dica = caixa.querySelector(".dica"), mira = caixa.querySelector(".mira");
+  const mostrar = (ev) => {
+    const b = svg.getBoundingClientRect();
+    const px = ((ev.clientX - b.left) / b.width) * L;
+    const hh = Math.max(0, Math.min(23, Math.floor(((px - esq) / w) * 24)));
+    const h = horas.find((k) => k.hora === hh);
+    if (!h) return;
+    mira.setAttribute("x1", x(hh)); mira.setAttribute("x2", x(hh)); mira.setAttribute("visibility", "visible");
+    dica.innerHTML = `<strong>${hh}h</strong> · ${esc(tempoOMM(h.codigo)[0])}<br>${r(h.temp)}° · ${mmBR(h.mm)} mm${h.chance != null ? ` · chance ${h.chance}%` : ""}`;
+    dica.hidden = false;
+    const fx = (x(hh) / L) * b.width;
+    dica.style.left = Math.max(0, Math.min(b.width - dica.offsetWidth, fx - dica.offsetWidth / 2)) + "px";
+  };
+  const esconder = () => { mira.setAttribute("visibility", "hidden"); dica.hidden = true; };
+  svg.addEventListener("pointerdown", mostrar);
+  svg.addEventListener("pointermove", mostrar);
+  svg.addEventListener("pointerleave", esconder);
 }
 
 // ---------- chuva por horário ----------

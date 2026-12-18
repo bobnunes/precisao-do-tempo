@@ -665,3 +665,29 @@ body.dia-aberto .topo, body.dia-aberto .favoritas { display: none; }
 .raios-status a { color: #c2cdd6; }
 .tela-radar.modo-campo .raios-status { margin-top: 10px; }
 .opcao[hidden] { display: none; }
+
+/* ===== v0.13.0: hora a hora nos 15 dias ===== */
+.q-horas { padding: 0 0 12px; }
+.q-horas:empty { display: none; }
+.q-horas-aviso { font-size: .8rem; color: var(--suave); margin: 0; padding-left: 60px; }
+.qh { position: relative; }
+.qh svg { display: block; width: 100%; height: auto; touch-action: pan-y; }
+.qh .q-ico { overflow: visible; }
+.q-ico .t-lua { stroke: #dfe7f2; }
+.qh-linha { fill: none; stroke-width: 2; stroke-linecap: round; }
+.qh-ponto { fill: var(--texto); stroke: var(--cartao-solido); stroke-width: 1.5; }
+.qh-temp { font-size: 10px; fill: var(--texto); font-variant-numeric: tabular-nums; }
+.qh-barra { fill: var(--chuva); }
+.qh .alvo { fill: transparent; }
+.qh .mira { stroke: var(--suave); stroke-width: 1; stroke-dasharray: 3 3; }
+.q-horas-legenda { font-size: .72rem; color: var(--suave); margin: 4px 0 0; display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+.qh-chave-temp, .qh-chave-chuva { display: inline-block; width: 12px; border-radius: 2px; }
+.qh-chave-temp { height: 2px; background: linear-gradient(90deg, #63c4c4, #ffbf69); }
+.qh-chave-chuva { height: 8px; background: var(--chuva); margin-left: 6px; }
+.qh .grade { stroke: var(--grade); stroke-width: 1; }
+.qh .eixo { fill: var(--suave); font-size: 9px; }
+.qh .agora { stroke: var(--laranja); stroke-width: 1.5; stroke-dasharray: 6 4; opacity: .8; }
+.q-horas-legenda { gap: 4px 12px; }
+.q-horas-legenda > span { display: inline-flex; align-items: center; gap: 5px; }
+.q-horas-legenda .qh-chave-chuva { margin-left: 0; }
+.q-horas-legenda .qh-toque { flex-basis: 100%; }
