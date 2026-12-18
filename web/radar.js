@@ -107,7 +107,7 @@ async function montarRadar() {
 async function carregarQuadros(centro) {
   avisoRadar("Carregando o radar…");
   pausar();
-  for (const q of radar.quadros) q.camada?.remove();
+  for (const q of radar.quadros) q.camada?.remove();   // remove de um mapa só se estiver nele
   radar.quadros = [];
 
   const [radarRes, prevRes] = await Promise.allSettled([
@@ -118,10 +118,12 @@ async function carregarQuadros(centro) {
   if (radarRes.status === "fulfilled") {
     const j = radarRes.value;
     for (const f of j.radar?.past || []) {
-      const camada = L.tileLayer(`${j.host}${f.path}/256/{z}/{x}/{y}/2/1_1.png`, {
-        opacity: 0, maxNativeZoom: RADAR_ZOOM_MAX, maxZoom: 10, zIndex: 10,
+      // Imagens de 512 px (4 vezes menos pedidos que as de 256). O RainViewer recusa pedidos demais (erro 429),
+      // então a camada só entra no mapa quando o momento dela está perto de aparecer (ver prepararVizinhos).
+      const camada = L.tileLayer(`${j.host}${f.path}/512/{z}/{x}/{y}/2/1_1.png`, {
+        opacity: 0, tileSize: 512, zoomOffset: -1, maxNativeZoom: RADAR_ZOOM_MAX + 1, maxZoom: 10, zIndex: 10,
         attribution: '<a href="https://www.rainviewer.com/" target="_blank" rel="noopener">RainViewer</a>',
-      }).addTo(radar.mapa);   // todos entram no mapa invisíveis: as imagens já ficam baixadas para a animação
+      });
       radar.quadros.push({ tipo: "radar", t: f.time * 1000, camada });
     }
   }
@@ -279,6 +281,7 @@ function mostrarQuadro(i, forcar = false) {
   if (!q.length) return;
   i = (i + q.length) % q.length;
   if (!forcar && i === radar.atual) return;
+  prepararVizinhos(i);
   q.forEach((x, k) => x.camada.setOpacity(k === i && radar.camada !== "temperatura" && radar.camada !== "vento" ? (x.tipo === "radar" ? 0.85 : 0.8) : 0));
   radar.atual = i;
   $("radar-barra").value = i;
@@ -294,6 +297,19 @@ function mostrarQuadro(i, forcar = false) {
   const tipo = $("radar-tipo");
   tipo.textContent = x.tipo === "radar" ? "Radar" : "Previsão";
   tipo.className = `radar-tipo ${x.tipo}`;
+}
+
+// No mapa ficam só as camadas de radar do momento mostrado, do anterior e dos dois seguintes:
+// assim a animação não engasga e, ao mexer no mapa, só essas quatro baixam imagens novas.
+function prepararVizinhos(i) {
+  const q = radar.quadros, n = q.length;
+  const perto = new Set([i - 1, i, i + 1, i + 2].map((k) => (k + n) % n));
+  q.forEach((x, k) => {
+    if (x.tipo !== "radar") return;
+    const noMapa = radar.mapa.hasLayer(x.camada);
+    if (perto.has(k) && !noMapa) x.camada.addTo(radar.mapa);
+    else if (!perto.has(k) && noMapa) x.camada.remove();
+  });
 }
 
 function tocar() {
@@ -450,7 +466,8 @@ function escolherCamada(nome) {
     mostrarQuadro(radar.atual, true);
   } else {
     pausar();
-    radar.quadros.forEach((q) => q.camada.setOpacity(0));
+    // fora da chuva, as camadas do radar saem do mapa para não baixarem imagens à toa
+    radar.quadros.forEach((q) => (q.tipo === "radar" ? q.camada.remove() : q.camada.setOpacity(0)));
     $("radar-info").hidden = false;
     mostrarCampo();
   }
