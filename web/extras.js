@@ -501,7 +501,6 @@ function ligarExtras() {
     $("btn-notif").hidden = false;
     $("btn-notif").addEventListener("click", () => { mostrarEstadoNotificacoes(); $("dlg-notif").showModal(); });
     for (const id of ["n-alertas", "n-chuva", "n-manha", "n-hora", "n-umidade", "n-mudanca"]) $(id).addEventListener("change", salvarNotificacoes);
-    $("n-teste").addEventListener("click", () => { try { window.Android.notificacaoTeste(); } catch { /* APK antigo */ } });
     $("n-aviso").addEventListener("click", (e) => { if (e.target.id === "n-permitir") window.Android.pedirPermissaoNotificacoes(); });
   }
   registrarModoOffline();

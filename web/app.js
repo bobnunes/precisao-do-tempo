@@ -1,6 +1,6 @@
 "use strict";
 
-const VERSAO = "0.12.1";
+const VERSAO = "0.12.2";
 const INMET = "https://apiprevmet3.inmet.gov.br";
 const NOMINATIM = "https://nominatim.openstreetmap.org/reverse";
 // Chuva em mm por hora: o INMET não publica esse dado por município, então vem do Open-Meteo.
