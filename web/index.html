@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#0b1016">
   <title>Nimbus</title>
-  <link rel="stylesheet" href="style.css?v=0.11.0">
+  <link rel="stylesheet" href="style.css?v=0.12.0">
 </head>
 <body>
   <div id="puxar" class="puxar" aria-hidden="true"><svg class="ico" viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.34-5.66M20 4.5v4h-4"/></svg></div>
@@ -30,6 +30,7 @@
     <div id="tela-principal">
       <section id="agora" aria-label="Previsão de agora"></section>
       <section id="chuva-agora" aria-label="Chuva nas próximas horas"></section>
+      <section id="destaques" aria-label="Destaques de hoje"></section>
       <section id="quinze" aria-label="Próximos 15 dias"></section>
       <section id="radar-atalho" aria-label="Radar de chuva">
         <a class="cartao atalho-radar" href="#radar">
@@ -38,6 +39,7 @@
           <svg class="ico atalho-seta" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>
         </a>
       </section>
+      <section id="mes" aria-label="Histórico do mês"></section>
       <section id="avisos" aria-label="Avisos meteorológicos"></section>
       <section id="cidades" aria-label="Suas cidades"></section>
     </div>
@@ -53,17 +55,23 @@
       <section id="temperatura" aria-label="Temperatura hoje"></section>
       <section id="vento" aria-label="Vento e sensação térmica"></section>
       <section id="pressao" aria-label="Pressão atmosférica"></section>
+      <section id="conforto" aria-label="Conforto térmico"></section>
+      <section id="visibilidade" aria-label="Visibilidade e nuvens baixas"></section>
       <section id="uv-ar" aria-label="Índice UV e qualidade do ar"></section>
       <section id="aneis" aria-label="Chance de chuva e umidade"></section>
       <section id="sol-lua" aria-label="Sol e lua"></section>
       <section id="detalhes" aria-label="Detalhes de hoje"></section>
+      <div id="dia-personalizar" class="dia-personalizar">
+        <button type="button" id="btn-personalizar" class="link-botao"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg>Personalizar esta tela</button>
+      </div>
     </div>
   </main>
 
   <footer class="rodape">
     Dados: <a href="https://portal.inmet.gov.br" target="_blank" rel="noopener">INMET</a> e
     <a href="https://open-meteo.com" target="_blank" rel="noopener">Open-Meteo</a> (chuva, temperatura, vento e UV por hora, chuva chegando, 15 dias, pressão atmosférica, qualidade do ar, previsão no radar),
-    <a href="https://www.rainviewer.com" target="_blank" rel="noopener">RainViewer</a> (radar) ·
+    <a href="https://www.rainviewer.com" target="_blank" rel="noopener">RainViewer</a> (radar),
+    <a href="https://www.goes-r.gov/spacesegment/glm.html" target="_blank" rel="noopener">NOAA GOES-19</a> (raios) ·
     <span id="atualizado"></span> · Nimbus <span id="versao"></span>
   </footer>
 
@@ -71,9 +79,15 @@
     <div id="radar-mapa" class="radar-mapa"></div>
     <header class="radar-topo">
       <button id="radar-voltar" class="icone" aria-label="Voltar"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg></button>
-      <div class="radar-titulo"><strong>Radar de chuva</strong><small id="radar-cidade"></small></div>
+      <div class="radar-titulo"><strong id="radar-titulo-texto">Radar de chuva</strong><small id="radar-cidade"></small></div>
       <button id="radar-centro" class="icone" aria-label="Centralizar na cidade"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/></svg></button>
     </header>
+    <div class="radar-camadas" role="group" aria-label="Camadas do mapa">
+      <button type="button" data-camada="chuva" aria-pressed="true">Chuva</button>
+      <button type="button" data-camada="temperatura" aria-pressed="false">Temperatura</button>
+      <button type="button" data-camada="vento" aria-pressed="false">Vento</button>
+      <button type="button" id="radar-raios" class="raios" aria-pressed="false" hidden><span aria-hidden="true">⚡</span> Raios</button>
+    </div>
     <p id="radar-aviso" class="radar-aviso" hidden></p>
     <div class="radar-painel">
       <div class="radar-linha">
@@ -89,10 +103,12 @@
       </div>
       <input id="radar-barra" class="radar-barra" type="range" min="0" max="0" value="0" step="1" aria-label="Momento mostrado no mapa">
       <div id="radar-trilho-rotulos" class="radar-trilho-rotulos"></div>
+      <div id="radar-info" class="radar-info" hidden></div>
       <div class="radar-legenda" aria-label="Intensidade da chuva">
         <div class="legenda-cores"></div>
         <div class="legenda-rotulos"><span>Fraca</span><span>Moderada</span><span>Forte</span><span>Muito forte</span></div>
       </div>
+      <p id="raios-status" class="raios-status" hidden aria-live="polite"></p>
     </div>
   </section>
 
@@ -110,14 +126,26 @@
       <label class="opcao"><span><strong>Alertas do INMET</strong><small>Quando sair um alerta novo para a sua cidade</small></span><input type="checkbox" id="n-alertas" class="chave"></label>
       <label class="opcao"><span><strong>Chuva chegando</strong><small>Quando a chuva estiver prevista para começar na próxima hora</small></span><input type="checkbox" id="n-chuva" class="chave"></label>
       <label class="opcao"><span><strong>Resumo da manhã</strong><small>A previsão do dia, todo dia no horário escolhido</small></span><input type="checkbox" id="n-manha" class="chave"></label>
+      <label class="opcao"><span><strong>Umidade baixa</strong><small>De manhã, quando a umidade do dia for ficar abaixo de 30%</small></span><input type="checkbox" id="n-umidade" class="chave"></label>
+      <label class="opcao"><span><strong>Mudança brusca no tempo</strong><small>Quando a temperatura for mudar 8° ou mais de um dia para o outro, ou a pressão despencar</small></span><input type="checkbox" id="n-mudanca" class="chave"></label>
       <label id="n-hora-caixa" class="hora-manha" hidden>Horário do resumo <input type="time" id="n-hora" value="07:00"></label>
       <p id="n-aviso" class="sutil"></p>
       <div class="botoes"><button type="button" id="n-teste" class="secundario">Testar</button><button value="ok" class="primario">Pronto</button></div>
     </form>
   </dialog>
 
-  <script src="app.js?v=0.11.0"></script>
-  <script src="extras.js?v=0.11.0"></script>
-  <script src="radar.js?v=0.11.0"></script>
+  <dialog id="dlg-cards" aria-labelledby="c-titulo">
+    <form method="dialog" class="notif">
+      <h2 id="c-titulo">Personalizar a tela "Hoje"</h2>
+      <p class="sutil">Escolha os cards que aparecem e a ordem deles.</p>
+      <ul id="cards-lista" class="cards-lista"></ul>
+      <div class="botoes"><button type="button" id="cards-padrao" class="secundario">Ordem original</button><button value="ok" class="primario">Pronto</button></div>
+    </form>
+  </dialog>
+
+  <script src="app.js?v=0.12.0"></script>
+  <script src="extras.js?v=0.12.0"></script>
+  <script src="radar.js?v=0.12.0"></script>
+  <script src="mais.js?v=0.12.0"></script>
 </body>
 </html>

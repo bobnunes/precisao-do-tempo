@@ -583,3 +583,85 @@ body.dia-aberto .topo, body.dia-aberto .favoritas { display: none; }
 .pres-ajuda { margin: 6px 0 4px; font-size: .82rem; color: #c9d4de; }
 .pres-ajuda summary { cursor: pointer; color: var(--texto); font-weight: 600; padding: 4px 0; }
 .pres-ajuda p { margin: 6px 0; line-height: 1.45; }
+
+/* ---------- v0.12.0: conforto, visibilidade, destaques, histórico do mês, personalizar ---------- */
+.orvalho-trilho { position: relative; height: 8px; border-radius: 999px; margin: 14px 0 4px;
+  background: linear-gradient(90deg, #9ad0ff 0%, #a6d672 26%, #d8e06a 50%, #ffbf69 65%, #ff8a5c 82%, #e0607e 100%); }
+.orvalho-trilho i { position: absolute; top: 50%; width: 16px; height: 16px; border-radius: 50%; background: #fff;
+  border: 3px solid rgba(10, 20, 30, .8); transform: translate(-50%, -50%); }
+.orvalho-rotulos { display: flex; justify-content: space-between; font-size: .7rem; color: #b9c5d0; }
+.umidade-alerta { margin: 8px 0; padding: 10px 12px; border-radius: 12px; font-size: .86rem; line-height: 1.4;
+  background: color-mix(in srgb, var(--cor) 16%, transparent); border-left: 3px solid var(--cor); color: #e6edf3; }
+.dupla-linha, .mes-numeros { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.vis-horas { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin: 6px 0 8px; }
+.vis-h { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 8px 4px; border-radius: 12px;
+  background: rgba(255, 255, 255, .05); text-align: center; }
+.vis-h span { font-size: .74rem; color: #b9c5d0; }
+.vis-h strong { font-size: .9rem; font-weight: 600; }
+.vis-h small { font-size: .68rem; color: #c9d4de; line-height: 1.2; }
+.destaques { display: flex; flex-direction: column; gap: 8px; margin-bottom: 12px; }
+.destaque { display: flex; gap: 10px; align-items: flex-start; margin: 0; padding: 10px 14px; border-radius: 14px;
+  font-size: .88rem; line-height: 1.4; color: #e6edf3; text-decoration: none;
+  background: rgba(14, 22, 30, .45); border: 1px solid var(--borda); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); }
+.destaque .ico { flex: none; width: 18px; height: 18px; margin-top: 1px; }
+.destaque.forte { border-color: color-mix(in srgb, var(--cor) 55%, transparent); background: color-mix(in srgb, var(--cor) 14%, rgba(14, 22, 30, .55)); }
+.destaque.forte .ico { color: var(--cor); }
+.destaque strong { color: var(--texto); }
+.mes-graf { display: block; width: 100%; height: auto; margin: 10px 0 0; overflow: visible; }
+.mes-alvo { fill: transparent; }
+.mes-coluna { fill: rgba(143, 198, 255, .45); }
+.mes-barra.atual .mes-coluna { fill: var(--laranja); }
+.mes-barra.marcada .mes-coluna, .mes-barra:focus .mes-coluna { fill: rgba(143, 198, 255, .85); }
+.mes-barra.atual.marcada .mes-coluna, .mes-barra.atual:focus .mes-coluna { fill: #ffd59a; }
+.mes-barra { cursor: pointer; outline: none; }
+.mes-valor { fill: var(--texto); font-size: 11px; font-weight: 600; text-anchor: middle; }
+.mes-ano { fill: #b9c5d0; font-size: 10px; text-anchor: middle; }
+.mes-barra.atual .mes-ano { fill: var(--texto); font-weight: 600; }
+.mes-media { stroke: rgba(255, 255, 255, .55); stroke-width: 1; stroke-dasharray: 3 4; }
+.mes-media-rot { fill: #c9d4de; font-size: 10px; text-anchor: end; }
+.mes-toque { margin: 4px 0 8px; font-size: .8rem; color: #c9d4de; min-height: 1.2em; }
+.mes-temps { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.mes-temps p { margin: 0; display: flex; flex-direction: column; }
+.mes-temps span { font-size: .76rem; color: #b9c5d0; }
+.mes-temps strong { font-size: 1.3rem; font-weight: 400; }
+.mes-temps small { font-size: .76rem; color: #c9d4de; }
+.oculto-usuario { display: none !important; }
+.dia-personalizar { display: flex; justify-content: center; margin: 4px 0 18px; }
+.link-botao { display: inline-flex; align-items: center; gap: 8px; font: inherit; font-size: .88rem; color: var(--texto);
+  background: rgba(14, 22, 30, .45); border: 1px solid var(--borda); border-radius: 999px; padding: 9px 16px; cursor: pointer; }
+.link-botao .ico { width: 18px; height: 18px; }
+.cards-lista { list-style: none; margin: 4px 0; padding: 0; max-height: 55vh; overflow-y: auto; }
+.cards-lista li { display: flex; align-items: center; gap: 4px; border-bottom: 1px solid var(--borda); }
+.cards-lista .opcao { flex: 1; border-bottom: 0; flex-direction: row-reverse; justify-content: flex-end; }
+.cards-lista .mover { width: 36px; height: 36px; }
+.cards-lista .mover[disabled] { opacity: .25; }
+
+/* camadas do radar (v0.12.0) */
+.radar-camadas { position: absolute; z-index: 1000; left: 0; right: 0; top: calc(66px + env(safe-area-inset-top));
+  display: flex; gap: 8px; padding: 0 14px; overflow-x: auto; scrollbar-width: none; }
+.radar-camadas::-webkit-scrollbar { display: none; }
+.radar-camadas button { flex: none; font: inherit; font-size: .84rem; color: var(--texto); padding: 7px 14px; border-radius: 999px;
+  background: rgba(14, 22, 30, .78); border: 1px solid var(--borda); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); cursor: pointer; }
+.radar-camadas button[aria-pressed="true"] { background: var(--texto); color: #0b1016; border-color: var(--texto); font-weight: 600; }
+.radar-camadas .raios { margin-left: auto; }
+.radar-camadas .raios[aria-pressed="true"] { background: #ffe45c; border-color: #ffe45c; }
+.radar-aviso { top: calc(112px + env(safe-area-inset-top)); }
+.tela-radar.modo-campo .radar-linha, .tela-radar.modo-campo .radar-barra,
+.tela-radar.modo-campo .radar-trilho-rotulos, .tela-radar.modo-campo .radar-legenda { display: none; }
+.radar-info .info-topo { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; margin-bottom: 10px; }
+.radar-info strong { font-size: 1.15rem; font-weight: 600; }
+.radar-info small { color: var(--suave); font-size: .8rem; }
+.info-nota { display: block; margin-top: 6px; }
+.campo-temp-esc { background: linear-gradient(90deg, rgb(91,108,240), rgb(77,159,239) 28%, rgb(111,207,151) 50%, rgb(255,209,102) 67%, rgb(255,138,61) 83%, rgb(224,64,94)); }
+.campo-vento-esc { background: linear-gradient(90deg, rgb(77,159,239), rgb(111,207,151) 18%, rgb(255,209,102) 36%, rgb(255,138,61) 64%, rgb(224,64,94)); }
+.campo-rotulo { background: none; border: 0; }
+.campo-temp { display: grid; place-items: center; width: 44px; height: 32px; font-size: 13px; font-weight: 700; color: #fff;
+  text-shadow: 0 0 3px #000, 0 0 6px rgba(0, 0, 0, .8); }
+.campo-vento { display: flex; flex-direction: column; align-items: center; width: 44px; color: #fff; filter: drop-shadow(0 0 2px #000); }
+.campo-vento svg { width: 18px; height: 18px; fill: none; stroke: #fff; stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; }
+.campo-vento b { font-size: 11px; line-height: 1; }
+.raios-status { margin: 10px 0 0; font-size: .8rem; line-height: 1.4; color: #dbe4ec; }
+.raios-status .raio-ico { color: #ffe45c; margin-right: 4px; }
+.raios-status a { color: #c2cdd6; }
+.tela-radar.modo-campo .raios-status { margin-top: 10px; }
+.opcao[hidden] { display: none; }

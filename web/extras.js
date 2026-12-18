@@ -40,10 +40,12 @@ async function carregarExtras(c, dados) {
   // Pressão de mais de 3 h atrás já não diz se está subindo ou descendo agora.
   renderizarPressao(extra.quandoPressao && Date.now() - extra.quandoPressao < 3 * 3600000 ? extra.pressao : null);
   renderizarCidades();
+  if (typeof carregarMais === "function") carregarMais(c, dados);
 }
 
 function limparExtras() {
   for (const id of ["chuva-agora", "vento", "pressao", "uv-ar", "sol-lua", "cidades"]) $(id).innerHTML = "";
+  if (typeof limparMais === "function") limparMais();
 }
 
 function baseDoDia(prev) {
@@ -142,16 +144,34 @@ function renderizarVento(ch) {
 // No Brasil a pressão sobe e desce uns 2 a 3 hPa todo dia sozinha (maré atmosférica: picos perto
 // das 10h e 22h, vales perto das 4h e 16h). Comparar com 12 h atrás cancela esse vaivém e mostra
 // a mudança que vem do tempo de verdade.
-async function pressaoAtmosferica(c) {
-  const { lat, lon } = await coordenadas(c);
-  const h = (await baixarJSON(`${OPEN_METEO}?latitude=${lat}&longitude=${lon}&hourly=pressure_msl&past_days=1&forecast_days=2&timezone=America%2FSao_Paulo`)).hourly || {};
+// Uma só consulta por hora para pressão, conforto, visibilidade, ontem x hoje e mudança brusca (v0.12.0).
+// Índices de "daily": 0 = ontem, 1 = hoje, 2 = amanhã, 3 = depois de amanhã.
+const memoHoras = new Map();   // id da cidade -> {quando, promessa}
+function horasDoDia(c) {
+  const m = memoHoras.get(c.id);
+  if (m && Date.now() - m.quando < 5 * 60000) return m.promessa;
+  const promessa = coordenadas(c).then(({ lat, lon }) => baixarJSON(`${OPEN_METEO}?latitude=${lat}&longitude=${lon}`
+    + "&hourly=pressure_msl,dew_point_2m,relative_humidity_2m,visibility,cloud_cover_low,temperature_2m"
+    + "&daily=temperature_2m_max,temperature_2m_min,relative_humidity_2m_min"
+    + "&past_days=1&forecast_days=3&timezone=America%2FSao_Paulo"));
+  promessa.catch(() => memoHoras.delete(c.id));
+  memoHoras.set(c.id, { quando: Date.now(), promessa });
+  return promessa;
+}
+// Posição da hora atual (Brasília) na lista "hourly" do Open-Meteo.
+function indiceAgora(h) {
   const p = Object.fromEntries(new Intl.DateTimeFormat("en-CA", { timeZone: "America/Sao_Paulo",
     year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", hourCycle: "h23" }).formatToParts(new Date()).map((x) => [x.type, x.value]));
-  const i = (h.time || []).indexOf(`${p.year}-${p.month}-${p.day}T${p.hour}:00`);
+  return { i: (h.time || []).indexOf(`${p.year}-${p.month}-${p.day}T${p.hour}:00`), hora: Number(p.hour) };
+}
+
+async function pressaoAtmosferica(c) {
+  const h = (await horasDoDia(c)).hourly || {};
+  const { i, hora } = indiceAgora(h);
   const v = h.pressure_msl || [];
   if (i < 12 || v[i] == null || v[i - 12] == null) throw new Error("sem pressão");
   // de 12 h atrás até 12 h à frente, para o gráfico; o índice 12 é "agora"
-  return { hora: Number(p.hour), serie: v.slice(i - 12, i + 13).map((x) => x ?? null) };
+  return { hora, serie: v.slice(i - 12, i + 13).map((x) => x ?? null) };
 }
 
 // [limite da variação em 12 h (hPa), nome, seta]
@@ -445,6 +465,9 @@ function mostrarEstadoNotificacoes() {
   const n = lerNotificacoes();
   if (!n) return;
   $("n-alertas").checked = n.alertas; $("n-chuva").checked = n.chuva; $("n-manha").checked = n.manha;
+  // umidade e mudança brusca só existem do APK 1.4.0 em diante
+  for (const id of ["n-umidade", "n-mudanca"]) $(id).closest(".opcao").hidden = !("umidade" in n);
+  if ("umidade" in n) { $("n-umidade").checked = n.umidade; $("n-mudanca").checked = n.mudanca; }
   $("n-hora").value = n.hora || "07:00";
   $("n-hora-caixa").hidden = !n.manha;
   const algum = n.alertas || n.chuva || n.manha;
@@ -453,7 +476,8 @@ function mostrarEstadoNotificacoes() {
     : `As notificações seguem a cidade aberta agora${cidade ? `: <strong>${esc(cidade.nome)}</strong>` : ""}.`;
 }
 function salvarNotificacoes() {
-  const n = { alertas: $("n-alertas").checked, chuva: $("n-chuva").checked, manha: $("n-manha").checked, hora: $("n-hora").value || "07:00" };
+  const n = { alertas: $("n-alertas").checked, chuva: $("n-chuva").checked, manha: $("n-manha").checked, hora: $("n-hora").value || "07:00",
+    umidade: $("n-umidade").checked, mudanca: $("n-mudanca").checked };
   try { window.Android.configurarNotificacoes(JSON.stringify(n)); } catch { /* APK antigo */ }
   mostrarEstadoNotificacoes();
 }
@@ -476,7 +500,7 @@ function ligarExtras() {
   if (window.Android?.lerNotificacoes) {
     $("btn-notif").hidden = false;
     $("btn-notif").addEventListener("click", () => { mostrarEstadoNotificacoes(); $("dlg-notif").showModal(); });
-    for (const id of ["n-alertas", "n-chuva", "n-manha", "n-hora"]) $(id).addEventListener("change", salvarNotificacoes);
+    for (const id of ["n-alertas", "n-chuva", "n-manha", "n-hora", "n-umidade", "n-mudanca"]) $(id).addEventListener("change", salvarNotificacoes);
     $("n-teste").addEventListener("click", () => { try { window.Android.notificacaoTeste(); } catch { /* APK antigo */ } });
     $("n-aviso").addEventListener("click", (e) => { if (e.target.id === "n-permitir") window.Android.pedirPermissaoNotificacoes(); });
   }

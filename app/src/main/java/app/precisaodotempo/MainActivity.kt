@@ -193,7 +193,7 @@ class PonteAndroid(private val atividade: MainActivity) {
     fun configurarNotificacoes(json: String) {
         Notificacoes.salvarConfig(contexto, json)
         val c = Notificacoes.config(contexto)
-        if ((c.alertas || c.chuva || c.manha) && !Notificacoes.permitido(contexto)) atividade.pedirPermissaoNotificacoes()
+        if ((c.alertas || c.chuva || c.manha || c.umidade || c.mudanca) && !Notificacoes.permitido(contexto)) atividade.pedirPermissaoNotificacoes()
     }
 
     @JavascriptInterface

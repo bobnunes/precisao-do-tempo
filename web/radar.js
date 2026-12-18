@@ -279,7 +279,7 @@ function mostrarQuadro(i, forcar = false) {
   if (!q.length) return;
   i = (i + q.length) % q.length;
   if (!forcar && i === radar.atual) return;
-  q.forEach((x, k) => x.camada.setOpacity(k === i ? (x.tipo === "radar" ? 0.85 : 0.8) : 0));
+  q.forEach((x, k) => x.camada.setOpacity(k === i && radar.camada !== "temperatura" && radar.camada !== "vento" ? (x.tipo === "radar" ? 0.85 : 0.8) : 0));
   radar.atual = i;
   $("radar-barra").value = i;
 
@@ -329,3 +329,278 @@ function ligarRadar() {
 }
 
 ligarRadar();
+
+// =====================================================================================
+// v0.12.0: camadas de temperatura e vento (Open-Meteo, agora) e raios (satélite GOES-19).
+// =====================================================================================
+// 11 x 9 pontos (~6° x 4,8°). A Open-Meteo conta cada ponto como uma consulta (limite de 600 por minuto),
+// então a grade é bem menor que a da chuva; com a interpolação, o mapa continua suave.
+const CAMPO = { linhas: 11, colunas: 9, passo: 0.6 };
+const ESCALA_TEMP = [[0, [91, 108, 240]], [10, [77, 159, 239]], [18, [111, 207, 151]], [24, [255, 209, 102]], [30, [255, 138, 61]], [36, [224, 64, 94]]];
+const ESCALA_VENTO = [[0, [77, 159, 239]], [10, [111, 207, 151]], [20, [255, 209, 102]], [35, [255, 138, 61]], [55, [224, 64, 94]]];
+const corNaEscala = (esc, v) => {
+  if (v <= esc[0][0]) return esc[0][1];
+  for (let i = 1; i < esc.length; i++) if (v <= esc[i][0]) {
+    const [v0, c0] = esc[i - 1], [v1, c1] = esc[i], f = (v - v0) / (v1 - v0);
+    return c0.map((x, k) => Math.round(x + (c1[k] - x) * f));
+  }
+  return esc.at(-1)[1];
+};
+radar.camada = "chuva";
+radar.campo = null;       // {centro, dados}
+radar.campoCamadas = [];
+
+async function campoEmGrade(lat0, lon0) {
+  lat0 = Math.round(lat0 * 10) / 10; lon0 = Math.round(lon0 * 10) / 10;
+  const chave = `campo:${lat0},${lon0}`;
+  const guardada = cacheGrade.get(chave);
+  if (guardada && Date.now() - guardada.quando < 20 * 60000) return guardada.dados;
+  const { linhas, colunas, passo } = CAMPO;
+  const lats = [], lons = [];
+  for (let i = 0; i < linhas; i++) for (let k = 0; k < colunas; k++) {
+    lats.push((lat0 + (i - (linhas - 1) / 2) * passo).toFixed(2));
+    lons.push((lon0 + (k - (colunas - 1) / 2) * passo).toFixed(2));
+  }
+  const r = await fetch(`${OPEN_METEO}?latitude=${lats}&longitude=${lons}&current=temperature_2m,wind_speed_10m,wind_direction_10m,wind_gusts_10m&timezone=UTC`, { cache: "no-store" });
+  if (!r.ok) throw new Error(`HTTP ${r.status}`);
+  const pts = await r.json();
+  const grade = (campo) => Array.from({ length: linhas }, (_, i) => Array.from({ length: colunas }, (_, k) => pts[i * colunas + k].current?.[campo] ?? null));
+  const dados = {
+    temp: grade("temperature_2m"), vento: grade("wind_speed_10m"), direcao: grade("wind_direction_10m"), rajada: grade("wind_gusts_10m"),
+    lat: (i) => lat0 + (i - (linhas - 1) / 2) * passo, lon: (k) => lon0 + (k - (colunas - 1) / 2) * passo,
+    limites: [[lat0 - (linhas - 1) / 2 * passo, lon0 - (colunas - 1) / 2 * passo], [lat0 + (linhas - 1) / 2 * passo, lon0 + (colunas - 1) / 2 * passo]],
+    quando: Date.parse(pts[0].current?.time + "Z") || Date.now(),
+  };
+  cacheGrade.set(chave, { quando: Date.now(), dados });
+  return dados;
+}
+
+// Mesma interpolação da chuva, com cor contínua e bordas que somem aos poucos.
+function desenharCampo(v, escala) {
+  const L_ = v.length, C = v[0].length, larg = (C - 1) * 12, alt = (L_ - 1) * 12;
+  const tela = document.createElement("canvas");
+  tela.width = larg; tela.height = alt;
+  const ctx = tela.getContext("2d"), img = ctx.createImageData(larg, alt);
+  const val = (i, k) => v[i][k] ?? v[Math.min(i + 1, L_ - 1)][k] ?? v[i][Math.min(k + 1, C - 1)] ?? 0;
+  for (let y = 0; y < alt; y++) {
+    const gi = (alt - 1 - y) / (alt - 1) * (L_ - 1), i0 = Math.min(Math.floor(gi), L_ - 2), fi = gi - i0;
+    for (let x = 0; x < larg; x++) {
+      const gk = x / (larg - 1) * (C - 1), k0 = Math.min(Math.floor(gk), C - 2), fk = gk - k0;
+      const s = val(i0, k0) * (1 - fi) * (1 - fk) + val(i0, k0 + 1) * (1 - fi) * fk + val(i0 + 1, k0) * fi * (1 - fk) + val(i0 + 1, k0 + 1) * fi * fk;
+      const cor = corNaEscala(escala, s);
+      const dx = (x / (larg - 1)) * 2 - 1, dy = (y / (alt - 1)) * 2 - 1, r = Math.max(Math.abs(dx), Math.abs(dy));
+      const borda = r < 0.8 ? 1 : Math.max(0, 1 - (r - 0.8) / 0.2);
+      const p = (y * larg + x) * 4;
+      img.data[p] = cor[0]; img.data[p + 1] = cor[1]; img.data[p + 2] = cor[2]; img.data[p + 3] = Math.round(150 * borda);
+    }
+  }
+  ctx.putImageData(img, 0, 0);
+  return tela.toDataURL("image/png");
+}
+
+function limparCampo() { for (const c of radar.campoCamadas) c.remove(); radar.campoCamadas = []; }
+
+async function mostrarCampo() {
+  const tipo = radar.camada;
+  const c = radar.mapa.getCenter();
+  avisoRadar(tipo === "temperatura" ? "Carregando a temperatura…" : "Carregando o vento…");
+  let d;
+  try { d = await campoEmGrade(c.lat, c.lng); } catch { avisoRadar("Não consegui carregar essa camada agora. Tente de novo em alguns minutos."); return; }
+  if (radar.camada !== tipo) return;
+  avisoRadar("");
+  limparCampo();
+  radar.campo = { centro: [c.lat, c.lng], dados: d };
+  const atrib = '<a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo</a>';
+  const valores = tipo === "temperatura" ? d.temp : d.vento;
+  radar.campoCamadas.push(L.imageOverlay(desenharCampo(valores, tipo === "temperatura" ? ESCALA_TEMP : ESCALA_VENTO), d.limites,
+    { opacity: 0.75, zIndex: 9, interactive: false, attribution: atrib }).addTo(radar.mapa));
+  // um rótulo por ponto da grade (menos a borda, que some aos poucos)
+  for (let i = 1; i < CAMPO.linhas - 1; i++) for (let k = 1; k < CAMPO.colunas - 1; k++) {
+    const pos = [d.lat(i), d.lon(k)];
+    let html;
+    if (tipo === "temperatura") {
+      if (d.temp[i][k] == null) continue;
+      html = `<span class="campo-temp">${Math.round(d.temp[i][k])}°</span>`;
+    } else {
+      if (d.vento[i][k] == null) continue;
+      html = `<span class="campo-vento"><svg viewBox="0 0 24 24" style="transform:rotate(${(d.direcao[i][k] + 180) % 360}deg)"><path d="M12 20V5M6.5 10.5 12 5l5.5 5.5"/></svg><b>${Math.round(d.vento[i][k])}</b></span>`;
+    }
+    radar.campoCamadas.push(L.marker(pos, { pane: "rotulos", interactive: false, keyboard: false,
+      icon: L.divIcon({ className: "campo-rotulo", html, iconSize: [44, 32], iconAnchor: [22, 16] }) }).addTo(radar.mapa));
+  }
+  const hora = new Date(d.quando).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit", timeZone: "America/Sao_Paulo" });
+  $("radar-info").innerHTML = tipo === "temperatura"
+    ? `<div class="info-topo"><strong>Temperatura agora</strong><small>modelo das ${hora}</small></div>
+       <div class="legenda-cores campo-temp-esc"></div><div class="legenda-rotulos"><span>0°</span><span>10°</span><span>18°</span><span>24°</span><span>30°</span><span>36°</span></div>`
+    : `<div class="info-topo"><strong>Vento agora</strong><small>km/h · modelo das ${hora}</small></div>
+       <div class="legenda-cores campo-vento-esc"></div><div class="legenda-rotulos"><span>calmo</span><span>10</span><span>20</span><span>35</span><span>55+</span></div>
+       <small class="info-nota">A seta aponta para onde o vento sopra.</small>`;
+}
+
+function escolherCamada(nome) {
+  radar.camada = nome;
+  document.querySelectorAll(".radar-camadas [data-camada]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.camada === nome)));
+  const tela = $("tela-radar");
+  tela.classList.toggle("modo-campo", nome !== "chuva");
+  $("radar-titulo-texto").textContent = nome === "chuva" ? "Radar de chuva" : nome === "temperatura" ? "Temperatura" : "Vento";
+  if (nome === "chuva") {
+    limparCampo();
+    $("radar-info").hidden = true;
+    avisoRadar("");
+    mostrarQuadro(radar.atual, true);
+  } else {
+    pausar();
+    radar.quadros.forEach((q) => q.camada.setOpacity(0));
+    $("radar-info").hidden = false;
+    mostrarCampo();
+  }
+}
+
+// Se o mapa for arrastado para longe, refaz a camada em volta do novo centro.
+let esperaCampo = null;
+function conferirAreaDoCampo() {
+  if (radar.camada === "chuva" || !radar.campo) return;
+  const c = radar.mapa.getCenter();
+  const longe = Math.abs(c.lat - radar.campo.centro[0]) > CAMPO.linhas * CAMPO.passo * 0.25
+             || Math.abs(c.lng - radar.campo.centro[1]) > CAMPO.colunas * CAMPO.passo * 0.25;
+  if (!longe) return;
+  clearTimeout(esperaCampo);
+  esperaCampo = setTimeout(mostrarCampo, 600);
+}
+
+// ---------- raios: Geostationary Lightning Mapper do GOES-19 (NOAA, dados públicos) ----------
+// Arquivos de 20 em 20 segundos com os raios (flashes) de todo o continente; lemos os últimos 10 minutos.
+const GLM = "https://noaa-goes19.s3.amazonaws.com";
+const RAIOS_JANELA = 10 * 60000;
+const raios = { ligado: false, arquivos: new Map(), timer: null, grupo: null, pintor: null, carregando: false };
+
+function carregarLeitorHdf5() {
+  if (window.hdf5) return Promise.resolve();
+  return new Promise((ok, falha) => {
+    const js = document.createElement("script");
+    js.src = "vendor/jsfive/hdf5.js";
+    js.onload = ok; js.onerror = falha;
+    document.head.appendChild(js);
+  });
+}
+
+// "..._s20263520200000_..." = ano 2026, dia 352 do ano, 02:00:00.0 UTC
+function horaDoArquivo(chave) {
+  const m = /_s(\d{4})(\d{3})(\d{2})(\d{2})(\d{2})/.exec(chave);
+  return m ? Date.UTC(Number(m[1]), 0, 1) + (Number(m[2]) - 1) * 864e5 + Number(m[3]) * 36e5 + Number(m[4]) * 6e4 + Number(m[5]) * 1e3 : 0;
+}
+async function listarArquivosGLM(desde) {
+  const horas = new Set();
+  for (let t = desde; t <= Date.now() + 36e5; t += 36e5) {
+    const d = new Date(Math.min(t, Date.now()));
+    const dia = Math.floor((d - Date.UTC(d.getUTCFullYear(), 0, 1)) / 864e5) + 1;
+    horas.add(`GLM-L2-LCFA/${d.getUTCFullYear()}/${String(dia).padStart(3, "0")}/${String(d.getUTCHours()).padStart(2, "0")}/`);
+  }
+  const chaves = [];
+  for (const prefixo of horas) {
+    const r = await fetch(`${GLM}/?list-type=2&prefix=${prefixo}`, { cache: "no-store" });
+    if (!r.ok) throw new Error(`HTTP ${r.status}`);
+    const xml = await r.text();
+    for (const m of xml.matchAll(/<Key>([^<]+\.nc)<\/Key>/g)) chaves.push(m[1]);
+  }
+  return chaves.filter((k) => horaDoArquivo(k) >= desde);
+}
+
+// Lê latitude e longitude de cada raio de um arquivo (NetCDF4 = HDF5).
+function lerVariavel(arq, nome) {
+  const v = arq.get(nome);
+  const a = v.attrs || {};
+  const esc = Number(a.scale_factor ?? 1), soma = Number(a.add_offset ?? 0), vazio = a._FillValue;
+  const sem = a._Unsigned === "true";
+  return Array.from(v.value, (x) => (vazio != null && x === Number(vazio) ? null : (sem && x < 0 ? x + 65536 : x) * esc + soma));
+}
+async function baixarArquivoGLM(chave) {
+  const r = await fetch(`${GLM}/${chave}`);
+  if (!r.ok) throw new Error(`HTTP ${r.status}`);
+  const arq = new hdf5.File(await r.arrayBuffer(), chave);
+  const lat = lerVariavel(arq, "flash_lat"), lon = lerVariavel(arq, "flash_lon");
+  let qual = null;
+  try { qual = arq.get("flash_quality_flag").value; } catch { /* arquivo sem o campo */ }
+  const pts = [];
+  for (let i = 0; i < lat.length; i++) if (lat[i] != null && lon[i] != null && (!qual || qual[i] === 0)) pts.push([lat[i], lon[i]]);
+  return { t: horaDoArquivo(chave), pts };
+}
+
+async function atualizarRaios() {
+  if (!raios.ligado || raios.carregando) return;
+  raios.carregando = true;
+  try {
+    await carregarLeitorHdf5();
+    const desde = Date.now() - RAIOS_JANELA;
+    const chaves = await listarArquivosGLM(desde);
+    for (const [k, v] of raios.arquivos) if (v.t < desde) raios.arquivos.delete(k);
+    const novas = chaves.filter((k) => !raios.arquivos.has(k));
+    if (novas.length) $("raios-status").textContent = `Baixando os raios do satélite… (${novas.length} arquivos)`;
+    // baixa de 6 em 6 para não travar a conexão
+    for (let i = 0; i < novas.length; i += 6) {
+      const lote = await Promise.allSettled(novas.slice(i, i + 6).map(baixarArquivoGLM));
+      lote.forEach((x, j) => { if (x.status === "fulfilled") raios.arquivos.set(novas[i + j], x.value); });
+      if (!raios.ligado) return;
+    }
+    desenharRaios();
+  } catch {
+    $("raios-status").textContent = "Não consegui baixar os raios agora. Tento de novo em 2 minutos.";
+  } finally { raios.carregando = false; }
+}
+
+const distanciaKm = (a, b) => {
+  const r = Math.PI / 180, dLat = (b[0] - a[0]) * r, dLon = (b[1] - a[1]) * r;
+  const h = Math.sin(dLat / 2) ** 2 + Math.cos(a[0] * r) * Math.cos(b[0] * r) * Math.sin(dLon / 2) ** 2;
+  return 12742 * Math.asin(Math.sqrt(h));
+};
+function desenharRaios() {
+  if (!raios.ligado || !radar.mapa) return;
+  raios.pintor ||= L.canvas({ padding: 0.3 });
+  raios.grupo?.remove();
+  raios.grupo = L.layerGroup().addTo(radar.mapa);
+  const area = radar.mapa.getBounds().pad(0.3), agora = Date.now(), cidadeP = radar.marcador?.getLatLng();
+  let noMapa = 0, perto = 0, maisPerto = Infinity;
+  for (const { t, pts } of raios.arquivos.values()) {
+    const idade = (agora - t) / 60000;
+    const cor = idade < 2 ? "#ffffff" : idade < 5 ? "#ffe45c" : "#ffa24c";
+    for (const p of pts) {
+      if (cidadeP) {
+        const km = distanciaKm([cidadeP.lat, cidadeP.lng], p);
+        if (km < 30) perto++;
+        maisPerto = Math.min(maisPerto, km);
+      }
+      if (!area.contains(p)) continue;
+      noMapa++;
+      L.circleMarker(p, { renderer: raios.pintor, radius: idade < 2 ? 4 : 3, stroke: true, weight: 1, color: "rgba(0,0,0,.6)",
+        fillColor: cor, fillOpacity: 0.95, interactive: false, pane: "rotulos" }).addTo(raios.grupo);
+    }
+  }
+  const hora = new Date().toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit", timeZone: "America/Sao_Paulo" });
+  const pertoTxt = !cidadeP ? "" : perto ? ` · <strong>${perto} a menos de 30 km da cidade</strong>`
+    : maisPerto < 300 ? ` · o mais perto a ${Math.round(maisPerto)} km da cidade` : " · nenhum perto da cidade";
+  $("raios-status").innerHTML = `<b class="raio-ico" aria-hidden="true">⚡</b>${noMapa} raios no mapa nos últimos 10 min${pertoTxt} · ${hora} · <a href="https://www.goes-r.gov/spacesegment/glm.html" target="_blank" rel="noopener">satélite GOES-19 (NOAA)</a>`;
+}
+
+function ligarRaios(ligar) {
+  raios.ligado = ligar;
+  $("radar-raios").setAttribute("aria-pressed", String(ligar));
+  $("raios-status").hidden = !ligar;
+  clearInterval(raios.timer);
+  if (!ligar) { raios.grupo?.remove(); raios.grupo = null; return; }
+  $("raios-status").textContent = "Buscando os raios do satélite…";
+  atualizarRaios();
+  raios.timer = setInterval(atualizarRaios, 2 * 60000);
+}
+
+function ligarCamadas() {
+  document.querySelectorAll(".radar-camadas [data-camada]").forEach((b) => b.addEventListener("click", () => escolherCamada(b.dataset.camada)));
+  $("radar-raios").addEventListener("click", () => ligarRaios(!raios.ligado));
+  window.addEventListener("hashchange", () => { if (location.hash !== "#radar" && raios.ligado) ligarRaios(false); });
+  // o mapa é criado depois; liga os eventos quando ele existir
+  const espera = setInterval(() => {
+    if (!radar.mapa) return;
+    clearInterval(espera);
+    radar.mapa.on("moveend", () => { conferirAreaDoCampo(); if (raios.ligado) desenharRaios(); });
+  }, 500);
+}
+ligarCamadas();

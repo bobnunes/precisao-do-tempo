@@ -36,7 +36,8 @@ import java.util.concurrent.TimeUnit
  * Notificações do Nimbus (APK 1.3.0):
  *  - alertas novos do INMET para a cidade aberta no app;
  *  - chuva chegando (Open-Meteo, de 15 em 15 min, próxima hora);
- *  - resumo da manhã no horário escolhido (previsão do INMET).
+ *  - resumo da manhã no horário escolhido (previsão do INMET);
+ *  - umidade baixa e mudança brusca no tempo (Open-Meteo, APK 1.4.0; mesma regra das telas, web/mais.js).
  * A cidade é a mesma do widget (as telas mandam pela ponte JS); as coordenadas vêm de salvarLocal().
  */
 object Notificacoes {
@@ -44,13 +45,17 @@ object Notificacoes {
     private const val CANAL_ALERTAS = "alertas"
     private const val CANAL_CHUVA = "chuva"
     private const val CANAL_MANHA = "manha"
+    private const val CANAL_TEMPO = "mudancas"
+    private const val ID_UMIDADE = 2005
+    private const val ID_MUDANCA = 2006
     private const val ID_CHUVA = 2001
     private const val ID_MANHA = 2002
     private const val ID_TESTE = 2003
     private const val ID_RESUMO_ALERTAS = 2004
     val FUSO: ZoneId = ZoneId.of("America/Sao_Paulo")
 
-    data class Config(val alertas: Boolean, val chuva: Boolean, val manha: Boolean, val hora: String)
+    data class Config(val alertas: Boolean, val chuva: Boolean, val manha: Boolean, val hora: String,
+                      val umidade: Boolean, val mudanca: Boolean)
 
     private fun prefs(ctx: Context) = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
@@ -59,6 +64,7 @@ object Notificacoes {
         return Config(
             p.getBoolean("notif_alertas", true), p.getBoolean("notif_chuva", true),
             p.getBoolean("notif_manha", false), p.getString("notif_hora", "07:00") ?: "07:00",
+            p.getBoolean("notif_umidade", true), p.getBoolean("notif_mudanca", true),
         )
     }
 
@@ -70,6 +76,8 @@ object Notificacoes {
             .putBoolean("notif_chuva", j.optBoolean("chuva", true))
             .putBoolean("notif_manha", j.optBoolean("manha", false))
             .putString("notif_hora", hora)
+            .putBoolean("notif_umidade", j.optBoolean("umidade", true))
+            .putBoolean("notif_mudanca", j.optBoolean("mudanca", true))
             .apply()
         agendar(ctx)
     }
@@ -87,7 +95,8 @@ object Notificacoes {
     fun estadoJson(ctx: Context): String {
         val c = config(ctx)
         return JSONObject().put("alertas", c.alertas).put("chuva", c.chuva).put("manha", c.manha)
-            .put("hora", c.hora).put("permitido", permitido(ctx)).toString()
+            .put("hora", c.hora).put("umidade", c.umidade).put("mudanca", c.mudanca)
+            .put("permitido", permitido(ctx)).toString()
     }
 
     fun criarCanais(ctx: Context) {
@@ -98,6 +107,8 @@ object Notificacoes {
             .apply { description = "Quando a chuva estiver prevista para começar na próxima hora" })
         nm.createNotificationChannel(NotificationChannel(CANAL_MANHA, "Resumo da manhã", NotificationManager.IMPORTANCE_LOW)
             .apply { description = "A previsão do dia no horário escolhido" })
+        nm.createNotificationChannel(NotificationChannel(CANAL_TEMPO, "Umidade baixa e mudanças no tempo", NotificationManager.IMPORTANCE_DEFAULT)
+            .apply { description = "Umidade abaixo de 30% e mudanças bruscas de temperatura ou de pressão" })
     }
 
     private fun mostrar(ctx: Context, id: Int, canal: String, titulo: String, texto: String, cor: Int? = null) {
@@ -125,7 +136,7 @@ object Notificacoes {
     fun agendar(ctx: Context) {
         val c = config(ctx)
         val wm = WorkManager.getInstance(ctx)
-        if (c.alertas || c.chuva) {
+        if (c.alertas || c.chuva || c.umidade || c.mudanca) {
             val pedido = PeriodicWorkRequestBuilder<VerificaTempo>(30, TimeUnit.MINUTES)
                 .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
                 .build()
@@ -216,6 +227,73 @@ object Notificacoes {
         p.edit().putLong("notif_chuva_em", agora).apply()
     }
 
+    // ---------- umidade baixa e mudança brusca (uma consulta, no máximo um aviso de cada por dia) ----------
+    fun verificarDia(ctx: Context) {
+        val c = config(ctx)
+        if (!c.umidade && !c.mudanca) return
+        val p = prefs(ctx)
+        val agora = ZonedDateTime.now(FUSO)
+        if (agora.hour < 7 || agora.hour >= 21) return                 // não acorda ninguém
+        val lat = p.getString("local_lat", null) ?: return
+        val lon = p.getString("local_lon", null) ?: return
+        val j = baixar("https://api.open-meteo.com/v1/forecast?latitude=$lat&longitude=$lon" +
+            "&daily=temperature_2m_max,temperature_2m_min,relative_humidity_2m_min&hourly=pressure_msl" +
+            "&past_days=1&forecast_days=3&timezone=America%2FSao_Paulo") ?: return
+        val d = j.optJSONObject("daily") ?: return
+        val mx = d.optJSONArray("temperature_2m_max") ?: return
+        val mn = d.optJSONArray("temperature_2m_min") ?: return
+        val ur = d.optJSONArray("relative_humidity_2m_min")
+        val hoje = agora.toLocalDate().toString()
+        val cidade = nomeCidade(ctx)
+        fun r(a: JSONArray, i: Int) = Math.round(a.optDouble(i, Double.NaN)).toInt()
+
+        // índices: 0 = ontem, 1 = hoje, 2 = amanhã, 3 = depois de amanhã
+        if (c.umidade && p.getString("notif_umidade_dia", "") != hoje && ur != null && !ur.isNull(1)) {
+            val u = ur.optInt(1)
+            val nivel = when { u <= 11 -> "emergência"; u <= 20 -> "alerta"; u <= 30 -> "atenção"; else -> null }
+            if (nivel != null) {
+                mostrar(ctx, ID_UMIDADE, CANAL_TEMPO, "Umidade baixa hoje em $cidade ($nivel)",
+                    "A umidade deve chegar a $u% à tarde. Beba bastante água e evite exercícios ao ar livre entre 10h e 16h.",
+                    0xFFFFBF69.toInt())
+                p.edit().putString("notif_umidade_dia", hoje).apply()
+            }
+        }
+        if (c.mudanca && p.getString("notif_mudanca_dia", "") != hoje) {
+            val nomes = listOf("", "hoje", "amanhã", "depois de amanhã")
+            var titulo: String? = null; var texto = ""
+            for (k in listOf(2, 3)) {
+                if (mx.isNull(1) || mx.isNull(k)) continue
+                val dMax = mx.optDouble(k) - mx.optDouble(1)
+                val dMin = mn.optDouble(k) - mn.optDouble(1)
+                if (dMax <= -8 || dMin <= -8) {
+                    titulo = "Frio chegando ${nomes[k]} em $cidade"
+                    texto = "A máxima cai de ${r(mx, 1)}° para ${r(mx, k)}° e a mínima vai a ${r(mn, k)}°. Separe um agasalho."
+                    break
+                }
+                if (dMax >= 8) {
+                    titulo = "Calor forte ${nomes[k]} em $cidade"
+                    texto = "A máxima sobe de ${r(mx, 1)}° para ${r(mx, k)}°. Beba água e evite o sol do meio-dia."
+                    break
+                }
+            }
+            if (titulo == null) {
+                // pressão caindo mais de 5 hPa em 12 h
+                val h = j.optJSONObject("hourly")
+                val horas = h?.optJSONArray("time"); val pr = h?.optJSONArray("pressure_msl")
+                val chaveHora = agora.format(DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH")) + ":00"
+                val i = if (horas == null) -1 else (0 until horas.length()).firstOrNull { horas.optString(it) == chaveHora } ?: -1
+                if (pr != null && i >= 12 && !pr.isNull(i) && !pr.isNull(i - 12) && pr.optDouble(i) - pr.optDouble(i - 12) <= -5) {
+                    titulo = "O tempo deve virar em $cidade"
+                    texto = "A pressão caiu ${"%.1f".format(pr.optDouble(i - 12) - pr.optDouble(i)).replace('.', ',')} hPa em 12 horas: sinal de frente fria ou temporal nas próximas horas."
+                }
+            }
+            if (titulo != null) {
+                mostrar(ctx, ID_MUDANCA, CANAL_TEMPO, titulo, texto, 0xFF4D9FEF.toInt())
+                p.edit().putString("notif_mudanca_dia", hoje).apply()
+            }
+        }
+    }
+
     // ---------- resumo da manhã ----------
     fun resumoManha(ctx: Context) {
         runCatching { WidgetDados.baixar(ctx) }                        // sem rede: usa a última previsão salva
@@ -250,6 +328,7 @@ class VerificaTempo(ctx: Context, params: WorkerParameters) : Worker(ctx, params
     override fun doWork(): Result {
         runCatching { Notificacoes.verificarAlertas(applicationContext) }
         runCatching { Notificacoes.verificarChuva(applicationContext) }
+        runCatching { Notificacoes.verificarDia(applicationContext) }
         return Result.success()
     }
 }

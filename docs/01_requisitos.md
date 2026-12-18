@@ -119,3 +119,17 @@ As notificações são configuradas pelo sino no topo (só aparece no APK 1.3.0)
   - Nível: alta ≥ 1020 hPa, baixa ≤ 1008 hPa.
 - Mostra um gráfico pequeno de 12 h antes (linha cheia) a 12 h depois (tracejada), a frase do significado, a tendência das próximas 12 h e um "Como ler a pressão" que abre ao tocar.
 - Dado guardado no aparelho por até 3 h.
+
+## v0.12.0 + APK 1.4.0 — oito funcionalidades novas (pedido de 17/12/2026)
+
+Fontes: Open-Meteo (previsão por hora e reanálise ERA5 do arquivo histórico), já aprovado pelo usuário; raios do satélite GOES-19 (NOAA, dados públicos), aprovado pelo usuário em 17/12/2026.
+
+1. **Conforto térmico** (tela "Hoje"): ponto de orvalho agora com nível (seco < 10°, confortável < 15°, começa a abafar < 18°, abafado < 21°, muito abafado < 24°, opressivo), umidade, horário mais abafado e umidade mínima do dia.
+2. **Umidade baixa**: aviso na tela principal quando a mínima de hoje ou de amanhã for ≤ 30% (Atenção 21–30%, Alerta 12–20%, Emergência < 12%) e notificação no APK 1.4.0 (uma por dia, entre 7h e 21h).
+3. **Comparação com ontem** (tela principal): máxima e mínima de hoje contra as de ontem, arredondadas.
+4. **Visibilidade e nuvens baixas** (tela "Hoje"): visibilidade agora e a cada 3 h, aviso de neblina nas próximas 12 h e altura da base das nuvens (≈ 125 m por grau entre temperatura e orvalho, só com nuvem baixa ≥ 25%).
+5. **Mudança brusca**: aviso na tela principal e notificação no APK quando a máxima ou a mínima mudarem 8° ou mais de hoje para amanhã ou depois de amanhã, ou a pressão cair mais de 5 hPa em 12 h.
+11. **Radar com camadas**: Chuva, Temperatura e Vento (Open-Meteo agora, grade de 11 x 9 pontos para respeitar o limite de 600 consultas por minuto).
+12. **Raios** (satélite GOES-19, últimos 10 min, atualiza a cada 2 min, cerca de 8 MB na primeira vez): leitura dos arquivos NetCDF4 com a biblioteca jsfive (domínio público) em `web/vendor/jsfive/`. **Botão escondido até o teste de leitura dos arquivos ser feito.**
+15. **Personalizar a tela "Hoje"**: botão no fim da tela; ordem e cards visíveis guardados no aparelho.
+16. **Histórico do mês** (tela principal): chuva, dias com chuva e médias de máxima e mínima do dia 1 até ontem, comparados com o mesmo período dos 10 anos anteriores (reanálise ERA5), gráfico de barras por ano e média do mês inteiro.
