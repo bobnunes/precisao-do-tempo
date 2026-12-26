@@ -1,6 +1,6 @@
 "use strict";
 
-const VERSAO = "0.14.1";
+const VERSAO = "0.14.2";
 const INMET = "https://apiprevmet3.inmet.gov.br";
 const NOMINATIM = "https://nominatim.openstreetmap.org/reverse";
 const NOMINATIM_BUSCA = "https://nominatim.openstreetmap.org/search";
@@ -539,7 +539,7 @@ function renderizarQuinze(dias) {
                 <span class="q-max">${r(d.max)}°</span>
               </summary>
               <div class="q-detalhe">${esc(desc)} · chuva ${mmBR(d.mm)} mm${d.chance != null ? ` · chance ${d.chance}%` : ""}</div>
-              <div class="q-horas" data-data="${d.data}"></div>
+              <div class="q-horas" data-data="${d.data}" data-max="${d.max}" data-min="${d.min}"></div>
             </details>
           </li>`;
         }).join("")}
@@ -551,20 +551,30 @@ function renderizarQuinze(dias) {
 
 // ---------- hora a hora de um dia dos 15 (v0.13.0) ----------
 // Ao abrir um dia: céu a cada 2 horas, linha da temperatura e barras de chuva por hora. Fonte: Open-Meteo.
-const horasGuardadas = new Map();
-async function horasDaData(c, data) {
-  const chave = `${c.id}:${data}`, salvo = horasGuardadas.get(chave);
-  if (salvo && Date.now() - salvo.em < 30 * 60e3) return salvo.v;
-  const { lat, lon } = await coordenadas(c);
-  const url = `${OPEN_METEO}?latitude=${lat}&longitude=${lon}&hourly=weather_code,temperature_2m,precipitation,precipitation_probability,is_day&timezone=America%2FSao_Paulo&start_date=${data}&end_date=${data}`;
-  const h = (await baixarJSON(url)).hourly || {};
-  const v = (h.time || []).map((t, i) => ({
-    hora: Number(t.slice(11, 13)), codigo: h.weather_code?.[i], temp: h.temperature_2m?.[i],
-    mm: h.precipitation?.[i] ?? 0, chance: h.precipitation_probability?.[i] ?? null, dia: h.is_day?.[i] === 1,
-  })).filter((x) => x.temp != null);
-  horasGuardadas.set(chave, { em: Date.now(), v });
-  return v;
+// Um pedido só traz os 15 dias; abrir vários dias seguidos não repete a consulta (o Open-Meteo recusa o excesso com 429).
+const horasGuardadas = new Map();   // código IBGE -> {em, promessa}
+function horasDosDias(c) {
+  const salvo = horasGuardadas.get(c.id);
+  if (salvo && Date.now() - salvo.em < 30 * 60e3) return salvo.promessa;
+  const promessa = (async () => {
+    const { lat, lon } = await coordenadas(c);
+    const url = `${OPEN_METEO}?latitude=${lat}&longitude=${lon}&hourly=weather_code,temperature_2m,precipitation,precipitation_probability,is_day&timezone=America%2FSao_Paulo&forecast_days=15`;
+    const j = await baixarJSON(url).catch(async () => { await new Promise((r) => setTimeout(r, 1500)); return baixarJSON(url); });
+    const h = j.hourly || {}, dias = {};
+    (h.time || []).forEach((t, i) => {
+      if (h.temperature_2m?.[i] == null) return;
+      (dias[t.slice(0, 10)] ??= []).push({
+        hora: Number(t.slice(11, 13)), codigo: h.weather_code?.[i], temp: h.temperature_2m[i],
+        mm: h.precipitation?.[i] ?? 0, chance: h.precipitation_probability?.[i] ?? null, dia: h.is_day?.[i] === 1,
+      });
+    });
+    return dias;
+  })();
+  horasGuardadas.set(c.id, { em: Date.now(), promessa });
+  promessa.catch(() => { if (horasGuardadas.get(c.id)?.promessa === promessa) horasGuardadas.delete(c.id); });
+  return promessa;
 }
+const horasDaData = async (c, data) => (await horasDosDias(c))[data] || [];
 
 // À noite o sol vira lua.
 const DESENHO_LUA = '<path class="t-lua" d="M14.5 4.5a7.5 7.5 0 1 0 5 12.6A6.2 6.2 0 0 1 14.5 4.5z"/>';
@@ -586,20 +596,22 @@ async function abrirHorasDoDia(det) {
   try {
     const horas = await horasDaData(cidade, caixa.dataset.data);
     if (horas.length < 24) throw new Error("dia incompleto");
-    desenharHorasDoDia(caixa, horas, caixa.dataset.data);
+    desenharHorasDoDia(caixa, horas, caixa.dataset.data, Number(caixa.dataset.max), Number(caixa.dataset.min));
     caixa.dataset.pronto = cidade.id;
   } catch {
     caixa.innerHTML = '<p class="q-horas-aviso">Não foi possível carregar a previsão hora a hora. Feche e abra o dia de novo para tentar outra vez.</p>';
   }
 }
 
-function desenharHorasDoDia(caixa, horas, data) {
+function desenharHorasDoDia(caixa, horas, data, maxDia, minDia) {
   const L = 320, A = 170, esq = 4, dir = 4, w = L - esq - dir;
   const x = (hh) => esq + ((hh + 0.5) / 24) * w;
   const r = Math.round;
   // Temperatura: faixa de 40 a 80 px.
   const temps = horas.map((h) => h.temp);
-  const tmax = Math.max(...temps), tmin = Math.min(...temps), faixaT = Math.max(4, tmax - tmin);
+  // A máxima e a mínima do dia podem cair entre as horas: em dias distantes o modelo só calcula de 3 em 3 ou de 6 em 6 horas.
+  const picoHoras = Math.max(...temps);
+  const tmax = Math.max(maxDia, picoHoras), tmin = Math.min(minDia, ...temps), faixaT = Math.max(4, tmax - tmin);
   const tTopo = 44, tBase = 84;
   const yT = (t) => tBase - ((t - tmin) / faixaT) * (tBase - tTopo);
   const pts = horas.map((h) => [x(h.hora), yT(h.temp)]);
@@ -634,6 +646,12 @@ function desenharHorasDoDia(caixa, horas, data) {
       ${chance >= 20 ? `<text class="eixo" x="${x(hh).toFixed(1)}" y="${cBase + 12}" text-anchor="middle">${chance}%</text>` : ""}
       <text class="eixo" x="${x(hh).toFixed(1)}" y="${A - 4}" text-anchor="middle">${hh}h</text>`);
   }
+  // Se a máxima ou a mínima da lista não aparece em nenhum rótulo, marca com uma linha tracejada.
+  const escritas = horas.filter((h) => h.hora % 2 === 0).map((h) => r(h.temp));
+  const limite = (t, nome, dy) => `<line class="qh-limite" x1="${esq}" x2="${L - dir}" y1="${yT(t)}" y2="${yT(t)}"/>
+    <text class="eixo qh-limite-rotulo" x="${L - dir}" y="${yT(t) + dy}" text-anchor="end">${nome} ${r(t)}°</text>`;
+  const limites = (r(maxDia) > Math.max(...escritas) ? limite(maxDia, "máx", -4) : "") + (r(minDia) < Math.min(...escritas) ? limite(minDia, "mín", 9) : "");
+  const nota = maxDia - picoHoras >= 1 ? `<span class="qh-toque">Dia distante: a previsão por hora é menos detalhada, e a máxima de ${r(maxDia)}° pode cair entre as horas mostradas.</span>` : "";
   const hojeISO = new Date().toLocaleDateString("sv-SE", { timeZone: "America/Sao_Paulo" });
   const a = agoraBR(), agoraH = a.h + a.m / 60 - 0.5;
   const agora = data === hojeISO ? `<line class="agora" x1="${x(agoraH)}" x2="${x(agoraH)}" y1="26" y2="${cBase}"/>` : "";
@@ -643,7 +661,7 @@ function desenharHorasDoDia(caixa, horas, data) {
     <div class="area-grafico qh">
       <svg viewBox="0 0 ${L} ${A}" role="img" aria-label="Previsão hora a hora. ${resumo}">
         <line class="grade" x1="${esq}" x2="${L - dir}" y1="${cBase}" y2="${cBase}"/>
-        ${agora}
+        ${agora}${limites}
         <path class="qh-linha" d="${linha}" style="stroke:url(#qh-grad-${data})"/>
         <defs><linearGradient id="qh-grad-${data}" x1="0" y1="${tBase}" x2="0" y2="${tTopo}" gradientUnits="userSpaceOnUse">
           <stop offset="0" stop-color="${corTemp(tmin)}"/><stop offset="1" stop-color="${corTemp(tmax)}"/></linearGradient></defs>
@@ -651,11 +669,11 @@ function desenharHorasDoDia(caixa, horas, data) {
         <line class="mira" y1="26" y2="${cBase}" x1="0" x2="0" visibility="hidden"/>
         <rect class="alvo" x="${esq}" y="0" width="${w}" height="${A}"/>
       </svg>
-      <div class="dica" hidden></div>
     </div>
-    <p class="q-horas-legenda"><span><span class="qh-chave-temp"></span>temperatura</span><span><span class="qh-chave-chuva"></span>chuva em cada hora</span><span class="qh-toque">toque no gráfico para ver cada hora</span></p>`;
+    <p class="qh-leitura" aria-live="polite">Toque no gráfico para ver cada hora</p>
+    <p class="q-horas-legenda"><span><span class="qh-chave-temp"></span>temperatura</span><span><span class="qh-chave-chuva"></span>chuva em cada hora</span>${nota}</p>`;
 
-  const svg = caixa.querySelector("svg"), dica = caixa.querySelector(".dica"), mira = caixa.querySelector(".mira");
+  const svg = caixa.querySelector("svg"), leitura = caixa.querySelector(".qh-leitura"), mira = caixa.querySelector(".mira");
   const mostrar = (ev) => {
     const b = svg.getBoundingClientRect();
     const px = ((ev.clientX - b.left) / b.width) * L;
@@ -663,15 +681,10 @@ function desenharHorasDoDia(caixa, horas, data) {
     const h = horas.find((k) => k.hora === hh);
     if (!h) return;
     mira.setAttribute("x1", x(hh)); mira.setAttribute("x2", x(hh)); mira.setAttribute("visibility", "visible");
-    dica.innerHTML = `<strong>${hh}h</strong> · ${esc(tempoOMM(h.codigo, h.dia)[0])}<br>${r(h.temp)}° · ${mmBR(h.mm)} mm${h.chance != null ? ` · chance ${h.chance}%` : ""}`;
-    dica.hidden = false;
-    const fx = (x(hh) / L) * b.width;
-    dica.style.left = Math.max(0, Math.min(b.width - dica.offsetWidth, fx - dica.offsetWidth / 2)) + "px";
+    leitura.innerHTML = `<strong>${hh}h</strong> · ${esc(tempoOMM(h.codigo, h.dia)[0])} · ${r(h.temp)}° · ${mmBR(h.mm)} mm${h.chance != null ? ` · chance ${h.chance}%` : ""}`;
   };
-  const esconder = () => { mira.setAttribute("visibility", "hidden"); dica.hidden = true; };
   svg.addEventListener("pointerdown", mostrar);
   svg.addEventListener("pointermove", mostrar);
-  svg.addEventListener("pointerleave", esconder);
 }
 
 // ---------- chuva por horário ----------
