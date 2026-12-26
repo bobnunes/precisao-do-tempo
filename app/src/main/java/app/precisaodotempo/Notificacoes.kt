@@ -36,7 +36,7 @@ import java.util.concurrent.TimeUnit
  * Notificações do Nimbus (APK 1.3.0):
  *  - alertas novos do INMET para a cidade aberta no app;
  *  - chuva chegando (Open-Meteo, de 15 em 15 min, próxima hora);
- *  - resumo da manhã no horário escolhido (previsão do INMET);
+ *  - resumo da manhã no horário escolhido (previsão do Open-Meteo);
  *  - umidade baixa e mudança brusca no tempo (Open-Meteo, APK 1.4.0; mesma regra das telas, web/mais.js).
  * A cidade é a mesma do widget (as telas mandam pela ponte JS); as coordenadas vêm de salvarLocal().
  */
@@ -298,25 +298,18 @@ object Notificacoes {
     fun resumoManha(ctx: Context) {
         runCatching { WidgetDados.baixar(ctx) }                        // sem rede: usa a última previsão salva
         runCatching { WidgetDados.baixarAvisos(ctx) }
-        val prev = prefs(ctx).getString("widget_previsao", null)?.let { runCatching { JSONObject(it) }.getOrNull() } ?: return
-        val hojeBR = java.time.LocalDate.now(FUSO).format(DateTimeFormatter.ofPattern("dd/MM/yyyy"))
-        val hoje = prev.optJSONObject(hojeBR) ?: return               // previsão velha demais: não manda nada errado
-        val partes = listOf("manha" to "Manhã", "tarde" to "Tarde", "noite" to "Noite")
-            .mapNotNull { (k, nome) -> hoje.optJSONObject(k)?.let { nome to it } }
-            .ifEmpty { listOf("Hoje" to hoje) }
-        val max = partes.maxOf { it.second.optInt("temp_max") }
-        val min = partes.minOf { it.second.optInt("temp_min") }
-        val linhas = partes.joinToString("\n") { (nome, o) -> "$nome: ${o.optString("resumo")}" }
-        val chuva = partes.any { Regex("chuv|pancada|trovoada|garoa").containsMatchIn(it.second.optString("resumo").lowercase()) }
+        val hoje = WidgetDados.resumoDeHoje(ctx) ?: return            // previsão velha demais: não manda nada errado
+        val linhas = hoje.periodos.joinToString("\n") { "${it.nome}: ${it.resumo}" }
+        val chuva = hoje.periodos.any { it.codigo in 51..67 || it.codigo in 80..82 || it.codigo >= 95 }
         val alerta = WidgetDados.proximoAlertaTexto(prefs(ctx).getString("widget_avisos", null))
         val texto = linhas + (if (chuva) "\nLeve o guarda-chuva." else "") + (alerta?.let { "\nAlerta: $it" } ?: "")
-        mostrar(ctx, ID_MANHA, CANAL_MANHA, "Hoje em ${nomeCidade(ctx)}: $min° a $max°", texto)
+        mostrar(ctx, ID_MANHA, CANAL_MANHA, "Hoje em ${nomeCidade(ctx)}: ${hoje.min}° a ${hoje.max}°", texto)
     }
 
     private fun baixar(url: String): JSONObject? {
         val con = URL(url).openConnection() as HttpURLConnection
         con.connectTimeout = 10_000; con.readTimeout = 15_000
-        con.setRequestProperty("User-Agent", "Nimbus/${BuildConfig.VERSION_NAME} (Android; notificações)")
+        con.setRequestProperty("User-Agent", "Nimbus/${BuildConfig.VERSION_NAME} (Android; notificacoes)")
         return try {
             if (con.responseCode != 200) null else JSONObject(con.inputStream.bufferedReader().use { it.readText() })
         } catch (_: Exception) { null } finally { con.disconnect() }

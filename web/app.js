@@ -1,6 +1,6 @@
 "use strict";
 
-const VERSAO = "0.14.0";
+const VERSAO = "0.14.1";
 const INMET = "https://apiprevmet3.inmet.gov.br";
 const NOMINATIM = "https://nominatim.openstreetmap.org/reverse";
 const NOMINATIM_BUSCA = "https://nominatim.openstreetmap.org/search";
@@ -108,8 +108,10 @@ async function carregar(c) {
   const falhou = prev.status === "rejected";
   if (dados.previsao) gravar(CHAVE_CACHE + c.id, dados);
   carregarAvisos(c, pedidoAvisos, dados.avisos);
-  // O widget dos APKs até 1.4.0 busca sozinho a previsão do INMET a cada 30 min: recebe a mesma fonte, para não alternar números.
-  if (window.Android?.atualizarWidget) {
+  // Widget: do APK 1.5.0 em diante ele mesmo busca no Open-Meteo e só precisa da cidade. Os anteriores usam a previsão do INMET.
+  if (window.Android?.atualizarWidgetCidade) {
+    coordenadas(c).then(({ lat, lon }) => { if (cidade?.id === c.id) window.Android.atualizarWidgetCidade(JSON.stringify(c), lat, lon); }).catch(() => {});
+  } else if (window.Android?.atualizarWidget) {
     baixarJSON(`${INMET}/previsao/${c.id}`, 30000)
       .then((j) => { if (j[c.id] && cidade?.id === c.id) window.Android.atualizarWidget(JSON.stringify(c), JSON.stringify(j[c.id])); }).catch(() => {});
   }

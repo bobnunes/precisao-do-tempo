@@ -175,11 +175,12 @@ class PonteAndroid(private val atividade: MainActivity) {
     @JavascriptInterface
     fun versaoCasca(): String = BuildConfig.VERSION_NAME
 
-    /** As telas mandam a cidade e a previsão do INMET a cada atualização; o widget redesenha na hora. */
+    /** As telas mandam a cidade e as coordenadas a cada atualização; o widget busca a previsão e redesenha (APK 1.5.0). */
     @JavascriptInterface
-    fun atualizarWidget(cidadeJson: String, previsaoJson: String) {
-        WidgetDados.salvar(contexto, cidadeJson, previsaoJson)
+    fun atualizarWidgetCidade(cidadeJson: String, lat: Double, lon: Double) {
+        WidgetDados.salvarCidade(contexto, cidadeJson, lat, lon)
         NimbusWidget.desenharTodos(contexto)
+        AtualizaWidget.agendar(contexto)
     }
 
     /** Coordenadas da cidade aberta, para o aviso de chuva chegando. */

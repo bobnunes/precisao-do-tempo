@@ -31,7 +31,7 @@ class NimbusWidget : AppWidgetProvider() {
 
     override fun onUpdate(ctx: Context, gerenciador: AppWidgetManager, ids: IntArray) {
         desenharTodos(ctx)
-        // A cada 30 min (updatePeriodMillis) o sistema chama onUpdate: busca a previsão nova no INMET.
+        // A cada 30 min (updatePeriodMillis) o sistema chama onUpdate: busca a previsão nova.
         AtualizaWidget.agendar(ctx)
     }
 
@@ -92,9 +92,10 @@ class NimbusWidget : AppWidgetProvider() {
 
             if (t == null) {
                 v.setImageViewResource(R.id.w_fundo, R.drawable.cena_dia_parcial)
-                v.setTextViewText(R.id.w_cidade, "Nimbus")
+                val nome = WidgetDados.nomeDaCidade(ctx)
+                v.setTextViewText(R.id.w_cidade, nome ?: "Nimbus")
                 v.setTextViewText(R.id.w_temp, "--°")
-                v.setTextViewText(R.id.w_resumo, "Abra o app para escolher a cidade")
+                v.setTextViewText(R.id.w_resumo, if (nome == null) "Abra o app para escolher a cidade" else "Buscando a previsão…")
                 v.setTextViewText(R.id.w_maxmin, "")
                 v.setViewVisibility(R.id.w_icone, View.GONE)
                 v.setViewVisibility(R.id.w_dias, View.GONE)
@@ -108,8 +109,8 @@ class NimbusWidget : AppWidgetProvider() {
             v.setTextViewText(R.id.w_temp, "${t.temp}°")
             v.setTextViewText(R.id.w_resumo, t.resumo)
             v.setTextViewText(R.id.w_maxmin, "Máx ${t.max}°  Mín ${t.min}°")
-            if (t.icone != null) { v.setImageViewBitmap(R.id.w_icone, t.icone); v.setViewVisibility(R.id.w_icone, View.VISIBLE) }
-            else v.setViewVisibility(R.id.w_icone, View.GONE)
+            v.setImageViewResource(R.id.w_icone, t.icone)
+            v.setViewVisibility(R.id.w_icone, View.VISIBLE)
             if (atualizando) {
                 v.setTextViewText(R.id.w_hora, "atualizando…")
             } else if (t.atualizado > 0) {
@@ -142,7 +143,7 @@ class NimbusWidget : AppWidgetProvider() {
                 if (d == null) { v.setViewVisibility(bloco, View.GONE); return@forEachIndexed }
                 v.setViewVisibility(bloco, View.VISIBLE)
                 v.setTextViewText(nome, d.abrev)
-                d.icone?.let { v.setImageViewBitmap(outros.first, it) }
+                v.setImageViewResource(outros.first, d.icone)
                 v.setTextViewText(outros.second, "${d.max}° ${d.min}°")
             }
             return v
@@ -150,12 +151,13 @@ class NimbusWidget : AppWidgetProvider() {
     }
 }
 
-/** Busca a previsão no INMET para a cidade salva e redesenha os widgets. */
+/** Busca a previsão (Open-Meteo) e os avisos (INMET) da cidade salva e redesenha os widgets. */
 class AtualizaWidget(ctx: Context, params: WorkerParameters) : Worker(ctx, params) {
     override fun doWork(): Result {
         val ok = runCatching { WidgetDados.baixar(applicationContext) }.getOrDefault(false)
-        runCatching { WidgetDados.baixarAvisos(applicationContext) }.getOrNull()   // sem alertas novos, mantém os salvos
         WidgetDados.marcarAtualizando(applicationContext, false)
+        NimbusWidget.desenharTodos(applicationContext)                             // o INMET pode demorar: a previsão não espera
+        runCatching { WidgetDados.baixarAvisos(applicationContext) }.getOrNull()   // sem alertas novos, mantém os salvos
         NimbusWidget.desenharTodos(applicationContext)
         return if (ok || WidgetDados.cidadeId(applicationContext) == null) Result.success() else Result.retry()
     }

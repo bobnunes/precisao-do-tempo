@@ -133,3 +133,10 @@ Fontes: Open-Meteo (previsão por hora e reanálise ERA5 do arquivo histórico),
 12. **Raios** (satélite GOES-19, últimos 10 min, atualiza a cada 2 min, cerca de 8 MB na primeira vez): leitura dos arquivos NetCDF4 com a biblioteca jsfive (domínio público) em `web/vendor/jsfive/`. Leitura testada em 17/12/2026 (169 raios num arquivo de 20 s, `flash_lat`/`flash_lon` em float32 sem escala); botão liberado na v0.12.1.
 15. **Personalizar a tela "Hoje"**: botão no fim da tela; ordem e cards visíveis guardados no aparelho.
 16. **Histórico do mês** (tela principal): chuva, dias com chuva e médias de máxima e mínima do dia 1 até ontem, comparados com o mesmo período dos 10 anos anteriores (reanálise ERA5), gráfico de barras por ano e média do mês inteiro.
+
+## v0.14.x e APK 1.5.0: previsão pelo Open-Meteo (26/12/2026, aprovado pelo usuário)
+- Toda a previsão (telas, widget e resumo da manhã) vem do Open-Meteo. O número grande é a temperatura de agora, não mais a máxima do período.
+- Do INMET ficam só os avisos oficiais. Eles carregam à parte: se o INMET demorar ou falhar, a previsão aparece normalmente e o cartão diz que não conseguiu consultar.
+- Widget (APK 1.5.0): as telas mandam só a cidade e as coordenadas (`atualizarWidgetCidade`); ele baixa a previsão sozinho. Nos APKs até 1.4.0 o widget continua com a previsão do INMET.
+- As regras de período, descrição, ícone e cenário existem em dois lugares e precisam andar juntas: `web/app.js` e `WidgetDados.kt`.
+- Municípios que o geocodificador do Open-Meteo não acha são buscados no OpenStreetMap (Nominatim).
