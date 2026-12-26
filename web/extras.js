@@ -6,14 +6,13 @@
 
 const QUALIDADE_AR = "https://air-quality-api.open-meteo.com/v1/air-quality";
 const CHAVE_EXTRA = "pdt:extra:";   // + código IBGE: {proxima, ar, quando}
-const CHAVE_MINI = "pdt:mini:";     // + código IBGE: {previsao, quando}, para "Suas cidades"
+const CHAVE_MINI = "pdt:mini2:";    // + código IBGE: {previsao, quando}, para "Suas cidades"
 let ultimos = null;                 // {c, dados}: o que está na tela, para compartilhar
 
 // ---------- ponto de entrada: chamado pelo app.js ao fim de cada atualização ----------
 async function carregarExtras(c, dados) {
   ultimos = { c, dados };
-  const base = baseDoDia(dados.previsao);
-  renderizarSolLua(base);
+  renderizarSolLua(diaDaPrevisao(dados.previsao));
   if (!$("btn-compartilhar")) $("agora").insertAdjacentHTML("beforeend",
     `<button type="button" id="btn-compartilhar" class="btn-compartilhar" aria-label="Compartilhar a previsão como imagem">
       <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V4M7.5 8.5 12 4l4.5 4.5M5 13v5.5A1.5 1.5 0 0 0 6.5 20h11a1.5 1.5 0 0 0 1.5-1.5V13"/></svg>Compartilhar</button>`);
@@ -46,20 +45,6 @@ async function carregarExtras(c, dados) {
 function limparExtras() {
   for (const id of ["chuva-agora", "vento", "pressao", "uv-ar", "sol-lua", "cidades"]) $(id).innerHTML = "";
   if (typeof limparMais === "function") limparMais();
-}
-
-function baseDoDia(prev) {
-  if (!prev) return null;
-  const datas = Object.keys(prev).sort((a, b) => dataBR(a) - dataBR(b));
-  const hoje = prev[datas[0]];
-  const base = hoje.manha || hoje.tarde || hoje.noite || hoje;
-  const atual = hoje[periodoAtual(agoraBR().h)] || base;
-  const ps = ["manha", "tarde", "noite"].map((p) => hoje[p]).filter(Boolean);
-  return {
-    data: datas[0], base, atual,
-    max: ps.length ? Math.max(...ps.map((p) => p.temp_max)) : base.temp_max,
-    min: ps.length ? Math.min(...ps.map((p) => p.temp_min)) : base.temp_min,
-  };
 }
 
 // ---------- chuva chegando (Open-Meteo, de 15 em 15 minutos, próximas 3 h) ----------
@@ -340,7 +325,7 @@ function renderizarSolLua(d) {
         ${desenhoLua(idade)}
         <div><strong>${fase}</strong><small>${luz}% iluminada · ${prox}</small></div>
       </div>
-      <div class="fonte">nascer e pôr do sol: INMET · fase da lua calculada no app</div>
+      <div class="fonte">nascer e pôr do sol: Open-Meteo · fase da lua calculada no app</div>
     </div>`;
 }
 
@@ -349,8 +334,9 @@ async function previsaoMini(f) {
   const salvo = ler(CHAVE_MINI + f.id, null) || ler(CHAVE_CACHE + f.id, null);
   if (salvo?.previsao && Date.now() - (salvo.quando || 0) < 30 * 60000) return salvo.previsao;
   try {
-    const p = (await baixarJSON(`${INMET}/previsao/${f.id}`))[f.id];
-    if (p) { gravar(CHAVE_MINI + f.id, { previsao: p, quando: Date.now() }); return p; }
+    const p = await previsaoDaCidade(f);
+    gravar(CHAVE_MINI + f.id, { previsao: p, quando: Date.now() });
+    return p;
   } catch { /* sem rede: usa o que tiver */ }
   return salvo?.previsao || null;
 }
@@ -359,15 +345,15 @@ async function renderizarCidades() {
   const el = $("cidades");
   const outras = favoritas().filter((f) => f.id !== cidade?.id);
   if (!outras.length) { el.innerHTML = ""; return; }
-  const linhas = await Promise.all(outras.map(async (f) => ({ f, d: baseDoDia(await previsaoMini(f)) })));
+  const linhas = await Promise.all(outras.map(async (f) => ({ f, d: diaDaPrevisao(await previsaoMini(f)) })));
   el.innerHTML = `
     <div class="cartao">
       <div class="cabeca"><span class="titulo-cartao">Suas cidades</span><span class="sutil">agora · máx · mín</span></div>
       <ul class="cidades-lista" role="list">
         ${linhas.map(({ f, d }) => `<li><button type="button" class="cidade-linha" data-id="${f.id}">
           <span class="cl-nome">${esc(f.nome)}<small>${esc(f.uf)}${d ? ` · ${esc(d.atual.resumo)}` : ""}</small></span>
-          ${d ? `<img src="${esc(d.atual.icone)}" alt="">
-          <span class="cl-temp">${d.atual.temp_max}°</span>
+          ${d ? `${svgCeu(d.atual.ic, d.atual.sol)}
+          <span class="cl-temp">${d.atual.temp}°</span>
           <span class="cl-mm"><strong>${d.max}°</strong> ${d.min}°</span>` : `<span class="cl-mm">sem dados</span>`}
         </button></li>`).join("")}
       </ul>
@@ -389,9 +375,15 @@ function quebrarTexto(ctx, texto, largura) {
   return linhas;
 }
 
+// O mesmo ícone das telas como imagem solta (o canvas não enxerga o style.css).
+function imagemCeu(ic, dia) {
+  const css = ".t-sol{stroke:#ffbf69}.t-nuvem{stroke:#f5f8fb}.t-gota{stroke:#8fc6ff}.t-raio{stroke:#ffd166}.t-lua{stroke:#dfe7f2}";
+  return "data:image/svg+xml," + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="200" height="200" viewBox="0 0 24 24" fill="none" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"><style>${css}</style>${desenhoCeu(ic, dia)}</svg>`);
+}
+
 async function gerarImagem() {
   const { c, dados } = ultimos;
-  const d = baseDoDia(dados.previsao);
+  const d = diaDaPrevisao(dados.previsao);
   const W = 1080, H = 1350, cv = document.createElement("canvas");
   cv.width = W; cv.height = H;
   const x = cv.getContext("2d");
@@ -410,8 +402,8 @@ async function gerarImagem() {
   x.font = fonte(400, 38); x.fillStyle = "#dbe4ec";
   x.fillText(`${c.uf} · ${d.data.slice(0, 5)} · ${(d.base.dia_semana || "").split("-")[0]}`, 72, 208);
 
-  try { const ic = await carregarImagem(d.atual.icone); x.drawImage(ic, 64, 300, 200, 200); } catch { /* sem ícone */ }
-  x.fillStyle = "#f5f8fb"; x.font = fonte(200, 250); x.fillText(`${d.atual.temp_max}°`, 290, 485);
+  try { const ic = await carregarImagem(imagemCeu(d.atual.ic, d.atual.sol)); x.drawImage(ic, 64, 300, 200, 200); } catch { /* sem ícone */ }
+  x.fillStyle = "#f5f8fb"; x.font = fonte(200, 250); x.fillText(`${d.atual.temp}°`, 290, 485);
   x.font = fonte(400, 46);
   const linhas = quebrarTexto(x, d.atual.resumo, W - 144).slice(0, 3);
   linhas.forEach((l, i) => x.fillText(l, 72, 600 + i * 60));
@@ -434,7 +426,7 @@ async function gerarImagem() {
     x.textAlign = "left";
   }
   x.shadowBlur = 8; x.fillStyle = "#dbe4ec"; x.font = fonte(500, 30);
-  x.fillText("Nimbus · previsão do INMET e Open-Meteo", 72, H - 60);
+  x.fillText("Nimbus · previsão do Open-Meteo", 72, H - 60);
   return cv;
 }
 

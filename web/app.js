@@ -1,9 +1,10 @@
 "use strict";
 
-const VERSAO = "0.13.0";
+const VERSAO = "0.14.0";
 const INMET = "https://apiprevmet3.inmet.gov.br";
 const NOMINATIM = "https://nominatim.openstreetmap.org/reverse";
-// Chuva em mm por hora: o INMET não publica esse dado por município, então vem do Open-Meteo.
+const NOMINATIM_BUSCA = "https://nominatim.openstreetmap.org/search";
+// Toda a previsão vem do Open-Meteo (v0.14.0). Do INMET ficam os avisos oficiais.
 const OPEN_METEO = "https://api.open-meteo.com/v1/forecast";
 const GEOCODIFICAR = "https://geocoding-api.open-meteo.com/v1/search";
 const CHAVE_COORD = "pdt:coord:"; // + código IBGE
@@ -13,7 +14,7 @@ const ESTADOS = { AC: "Acre", AL: "Alagoas", AP: "Amapá", AM: "Amazonas", BA: "
   RS: "Rio Grande do Sul", RO: "Rondônia", RR: "Roraima", SC: "Santa Catarina", SP: "São Paulo", SE: "Sergipe", TO: "Tocantins" };
 const CHAVE_CIDADE = "pdt:cidade";
 const CHAVE_FAVORITAS = "pdt:favoritas";
-const CHAVE_CACHE = "pdt:cache:"; // + código IBGE
+const CHAVE_CACHE = "pdt:cache2:"; // + código IBGE (cache2: previsão do Open-Meteo, v0.14.0)
 
 const $ = (id) => document.getElementById(id);
 let municipios = [];          // [[id, nome, uf], ...]
@@ -30,6 +31,9 @@ function status(msg, erro = false) {
   el.textContent = msg || "";
   el.classList.toggle("erro", erro);
 }
+
+// Dados salvos no formato antigo (previsão do INMET, até a 0.13.0) não servem mais.
+try { for (const k of Object.keys(localStorage)) if (/^pdt:(cache|mini):/.test(k)) localStorage.removeItem(k); } catch { /* sem armazenamento */ }
 
 // "15/12/2026" -> Date
 function dataBR(s) { const [d, m, a] = s.split("/").map(Number); return new Date(a, m - 1, d); }
@@ -48,10 +52,32 @@ function fimPassou(s) {
 }
 
 // ---------- dados ----------
-async function baixarJSON(url) {
-  const r = await fetch(url, { cache: "no-store" });
+async function baixarJSON(url, prazo = 20000) {
+  const c = new AbortController(), t = setTimeout(() => c.abort(), prazo);   // servidor travado não pode segurar a tela
+  try {
+    return await lerJSON(await fetch(url, { cache: "no-store", signal: c.signal }));
+  } finally { clearTimeout(t); }
+}
+function lerJSON(r) {
   if (!r.ok) throw new Error(`HTTP ${r.status}`);
   return r.json();
+}
+
+// Mostra os últimos avisos salvos enquanto o INMET responde; depois troca pelos novos.
+let rodadaAvisos = 0;
+async function carregarAvisos(c, pedido, salvos) {
+  const rodada = ++rodadaAvisos;
+  const atual = () => rodada === rodadaAvisos && cidade?.id === c.id;
+  renderizarAvisos(salvos, "consultando");
+  try {
+    const lista = avisosDaCidade(await pedido, c.id);
+    if (!atual()) return;
+    renderizarAvisos(lista);
+    const cache = ler(CHAVE_CACHE + c.id, null);
+    if (cache) gravar(CHAVE_CACHE + c.id, { ...cache, avisos: lista });
+    const curtos = lista.map(({ descricao, severidade, nivel, cor, inicio, fim }) => ({ descricao, severidade, nivel, cor, inicio, fim }));
+    try { window.Android?.atualizarAvisosWidget?.(JSON.stringify(curtos)); } catch { /* APK antigo */ }
+  } catch { if (atual()) renderizarAvisos(salvos, "falhou"); }
 }
 
 async function carregarMunicipios() {
@@ -65,41 +91,35 @@ async function carregar(c) {
   atualizarFavoritas();
   status("Atualizando…");
 
-  const [prev, avisos, chuva, quinze] = await Promise.allSettled([
-    baixarJSON(`${INMET}/previsao/${c.id}`),
-    baixarJSON(`${INMET}/avisos/ativos`),
-    chuvaPorHora(c),
-    quinzeDias(c),
-  ]);
+  // Os avisos vêm do INMET, que às vezes demora ou trava: correm à parte e não seguram a previsão.
+  const pedidoAvisos = baixarJSON(`${INMET}/avisos/ativos`, 60000);
+  pedidoAvisos.catch(() => {});
+  const [prev, chuva, quinze] = await Promise.allSettled([previsaoDaCidade(c), chuvaPorHora(c), quinzeDias(c)]);
+  if (cidade?.id !== c.id) return;                     // trocou de cidade enquanto baixava
 
   const cache = ler(CHAVE_CACHE + c.id, null);
   const dados = {
-    previsao: prev.status === "fulfilled" ? prev.value[c.id] : cache?.previsao,
-    avisos: avisos.status === "fulfilled" ? avisosDaCidade(avisos.value, c.id) : cache?.avisos,
+    previsao: prev.status === "fulfilled" ? prev.value : cache?.previsao,
+    avisos: cache?.avisos?.filter((a) => !fimPassou(a.fim)),
     chuva: chuva.status === "fulfilled" ? chuva.value : cache?.chuva,
     quinze: quinze.status === "fulfilled" ? quinze.value : cache?.quinze,
-    quando: (prev.status === "fulfilled" && avisos.status === "fulfilled") ? Date.now() : cache?.quando,
+    quando: prev.status === "fulfilled" ? Date.now() : cache?.quando,
   };
-  const falhou = prev.status === "rejected" || avisos.status === "rejected";
-
-  if (!falhou) gravar(CHAVE_CACHE + c.id, dados);
-  else if (cache && (chuva.status === "fulfilled" || quinze.status === "fulfilled")) {
-    gravar(CHAVE_CACHE + c.id, { ...cache, chuva: dados.chuva, quinze: dados.quinze });
-  }
-  // No app Android, manda a previsão para o widget da tela inicial (APK 1.1.0 em diante).
-  if (prev.status === "fulfilled") { try { window.Android?.atualizarWidget?.(JSON.stringify(c), JSON.stringify(dados.previsao)); } catch { /* APK antigo */ } }
-  if (avisos.status === "fulfilled") {
-    const curtos = (dados.avisos || []).map(({ descricao, severidade, nivel, cor, inicio, fim }) => ({ descricao, severidade, nivel, cor, inicio, fim }));
-    try { window.Android?.atualizarAvisosWidget?.(JSON.stringify(curtos)); } catch { /* APK antigo */ }
+  const falhou = prev.status === "rejected";
+  if (dados.previsao) gravar(CHAVE_CACHE + c.id, dados);
+  carregarAvisos(c, pedidoAvisos, dados.avisos);
+  // O widget dos APKs até 1.4.0 busca sozinho a previsão do INMET a cada 30 min: recebe a mesma fonte, para não alternar números.
+  if (window.Android?.atualizarWidget) {
+    baixarJSON(`${INMET}/previsao/${c.id}`, 30000)
+      .then((j) => { if (j[c.id] && cidade?.id === c.id) window.Android.atualizarWidget(JSON.stringify(c), JSON.stringify(j[c.id])); }).catch(() => {});
   }
 
   if (!dados.previsao) {
-    status("Sem conexão com o INMET e sem dados salvos para esta cidade.", true);
-    $("agora").innerHTML = $("temperatura").innerHTML = $("aneis").innerHTML = $("detalhes").innerHTML = $("hoje").innerHTML = $("chuva").innerHTML = $("quinze").innerHTML = $("avisos").innerHTML = "";
+    status("Não consegui baixar a previsão, e não há dados salvos para esta cidade.", true);
+    $("agora").innerHTML = $("temperatura").innerHTML = $("aneis").innerHTML = $("detalhes").innerHTML = $("hoje").innerHTML = $("chuva").innerHTML = $("quinze").innerHTML = "";
     if (typeof limparExtras === "function") limparExtras();
     return;
   }
-  renderizarAvisos(dados.avisos || []);
   renderizarTemperatura(dados.chuva);
   renderizarPrevisao(dados.previsao, dados.chuva);
   renderizarChuva(dados.chuva);
@@ -136,9 +156,15 @@ async function coordenadas(c) {
   const r = await baixarJSON(url);
   const estado = semAcento(ESTADOS[c.uf] || "");
   const doEstado = (r.results || []).filter((x) => semAcento(x.admin1 || "") === estado);
+  const letras = (s) => semAcento(s).replace(/[^a-z]/g, "");      // "Ji-Paraná" = "Ji Paraná", "d'Água" = "d’Água"
   // Prefere a sede do município (PPLA/PPLA2/PPLC) a bairros ou povoados de mesmo nome.
   const sede = (x) => /^PPL(C|A\d?)$/.test(x.feature_code || "") ? 0 : 1;
-  const achado = doEstado.filter((x) => semAcento(x.name) === semAcento(c.nome)).sort((a, b) => sede(a) - sede(b))[0];
+  let achado = doEstado.filter((x) => letras(x.name) === letras(c.nome)).sort((a, b) => sede(a) - sede(b))[0];
+  if (!achado) {                                                  // cerca de 2% dos municípios só aparecem no OpenStreetMap
+    const q = new URLSearchParams({ format: "jsonv2", city: c.nome, state: ESTADOS[c.uf] || c.uf, countrycodes: "br", limit: "1" });
+    const o = (await baixarJSON(`${NOMINATIM_BUSCA}?${q}`))[0];
+    if (o) achado = { latitude: Number(o.lat), longitude: Number(o.lon) };
+  }
   if (!achado) throw new Error("município sem coordenadas");
   const coord = { lat: achado.latitude, lon: achado.longitude };
   gravar(CHAVE_COORD + c.id, coord);
@@ -162,7 +188,66 @@ async function chuvaPorHora(c) {
   };
 }
 
-// Previsão diária de 15 dias (o INMET publica só 5). Fonte: Open-Meteo, aprovada pelo usuário.
+// Previsão de hoje e amanhã (Open-Meteo, v0.14.0), por data "dd/mm/aaaa", com manhã, tarde e noite.
+// Guarda também as horas e o tempo de agora segundo o modelo, para a tela principal.
+async function previsaoDaCidade(c) {
+  const { lat, lon } = await coordenadas(c);
+  const j = await baixarJSON(`${OPEN_METEO}?latitude=${lat}&longitude=${lon}&current=temperature_2m,weather_code,is_day` +
+    "&hourly=temperature_2m,weather_code,is_day&daily=temperature_2m_max,temperature_2m_min,relative_humidity_2m_max,relative_humidity_2m_min," +
+    "wind_speed_10m_max,wind_direction_10m_dominant,sunrise,sunset&timezone=America%2FSao_Paulo&forecast_days=2");
+  const d = j.daily || {}, h = j.hourly || {}, saida = {};
+  (d.time || []).forEach((iso, i) => {
+    if (d.temperature_2m_max?.[i] == null || d.temperature_2m_min?.[i] == null) return;
+    const [a, m, dd] = iso.split("-");
+    const horas = (h.time || []).map((t, k) => ({
+      dia: t.slice(0, 10), hora: Number(t.slice(11, 13)), temp: h.temperature_2m?.[k], codigo: h.weather_code?.[k], sol: h.is_day?.[k] === 1,
+    })).filter((x) => x.dia === iso && x.temp != null).map(({ dia, ...x }) => x);
+    const hhmm = (t) => (t || "").slice(11, 16).replace(":", "h");
+    saida[`${dd}/${m}/${a}`] = {
+      base: {
+        dia_semana: new Date(+a, m - 1, +dd).toLocaleDateString("pt-BR", { weekday: "long" }).replace(/^./, (x) => x.toUpperCase()),
+        nascer: hhmm(d.sunrise?.[i]), ocaso: hhmm(d.sunset?.[i]),
+        umidade_max: d.relative_humidity_2m_max?.[i] ?? null, umidade_min: d.relative_humidity_2m_min?.[i] ?? null,
+        vento: d.wind_speed_10m_max?.[i] ?? null, direcao: d.wind_direction_10m_dominant?.[i] ?? null,
+      },
+      max: Math.round(d.temperature_2m_max[i]), min: Math.round(d.temperature_2m_min[i]), horas,
+      manha: periodoDasHoras(horas, 6, 11), tarde: periodoDasHoras(horas, 12, 17), noite: periodoDasHoras(horas, 18, 23),
+    };
+  });
+  const primeiro = Object.values(saida)[0];
+  if (!primeiro) throw new Error("previsão vazia");
+  if (j.current?.temperature_2m != null) primeiro.agora = {
+    em: Date.now(), temp: j.current.temperature_2m, codigo: j.current.weather_code, sol: j.current.is_day === 1,
+  };
+  return saida;
+}
+
+// Resume um período: se chove em alguma hora, vale a chuva mais forte; se não, o céu mais frequente.
+function periodoDasHoras(horas, de, ate) {
+  const p = horas.filter((x) => x.hora >= de && x.hora <= ate);
+  if (!p.length) return null;
+  const molhadas = p.filter((x) => x.codigo >= 51);
+  const vezes = (c) => p.filter((x) => x.codigo === c).length;
+  const codigo = molhadas.length ? Math.max(...molhadas.map((x) => x.codigo))
+    : p.map((x) => x.codigo).sort((a, b) => vezes(b) - vezes(a) || b - a)[0];
+  const temps = p.map((x) => x.temp);
+  return { max: Math.round(Math.max(...temps)), min: Math.round(Math.min(...temps)), codigo, sol: de < 18 };
+}
+
+// O dia a mostrar: hoje, se estiver nos dados salvos; "atual" é o tempo de agora (ou o da hora, se os dados forem de mais de 45 min).
+function diaDaPrevisao(prev) {
+  if (!prev) return null;
+  const datas = Object.keys(prev).sort((a, b) => dataBR(a) - dataBR(b));
+  const [a, m, dd] = new Date().toLocaleDateString("sv-SE", { timeZone: "America/Sao_Paulo" }).split("-");
+  const data = prev[`${dd}/${m}/${a}`] ? `${dd}/${m}/${a}` : datas[0];
+  const dia = prev[data];
+  if (!dia) return null;
+  const agora = dia.agora && Date.now() - dia.agora.em < 45 * 60000 ? dia.agora : dia.horas.find((x) => x.hora === agoraBR().h) || dia.agora || dia.horas[0];
+  const [resumo, ic] = tempoOMM(agora.codigo, agora.sol);
+  return { ...dia, data, atual: { temp: Math.round(agora.temp), codigo: agora.codigo, sol: agora.sol, resumo, ic } };
+}
+
+// Previsão diária de 15 dias (Open-Meteo, aprovada pelo usuário).
 async function quinzeDias(c) {
   const { lat, lon } = await coordenadas(c);
   const url = `${OPEN_METEO}?latitude=${lat}&longitude=${lon}&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_sum,precipitation_probability_max&timezone=America%2FSao_Paulo&forecast_days=15`;
@@ -189,7 +274,7 @@ const ICONES = {
 };
 const icone = (n, cls = "ico") => `<svg class="${cls}" viewBox="0 0 24 24" aria-hidden="true">${ICONES[n]}</svg>`;
 
-// Hora e data em Brasília (o INMET e o gráfico usam esse fuso).
+// Hora e data em Brasília (os avisos e o gráfico usam esse fuso).
 function agoraBR() {
   const p = Object.fromEntries(new Intl.DateTimeFormat("pt-BR", {
     timeZone: "America/Sao_Paulo", hour: "2-digit", minute: "2-digit", hourCycle: "h23",
@@ -202,25 +287,17 @@ const NOMES_PERIODO = { manha: "Manhã", tarde: "Tarde", noite: "Noite" };
 const ABREV = (s) => (s || "").split("-")[0].slice(0, 3);
 
 // ---------- plano de fundo que segue a previsão ----------
-// Cada descrição do INMET cai em um cenário; a ordem importa (o mais forte vence).
-// Situações muito parecidas dividem a imagem: trovoada usa tempestade; névoa seca e nevoeiro usam neblina;
-// chuvisco e chuva isolada usam chuvoso; poucas e muitas nuvens usam parcial.
-const CENARIOS = [
-  [/granizo/, "granizo"],
-  [/trovoada/, "tempestade"],
-  [/neve/, "neve"],
-  [/nevoeiro|n[eé]voa/, "neblina"],
-  [/pancada/, "chuva-forte"],
-  [/chuv/, "chuvoso"],                         // chuva, chuvisco, chuva isolada, possibilidade de chuva
-  [/geada/, "geada"],
-  [/parcialmente|poucas nuvens|muitas nuvens/, "parcial"],
-  [/encoberto|nublado/, "nublado"],
-  [/claro/, "ensolarado"],
-];
-function cenario(resumo) {
-  const t = (resumo || "").toLowerCase();
-  for (const [re, nome] of CENARIOS) if (re.test(t)) return nome;
-  return "parcial";                             // nenhuma previsão fica sem imagem
+// Cada código de tempo (OMM) cai em um cenário. Situações muito parecidas dividem a imagem:
+// trovoada usa tempestade; garoa e chuva comum usam chuvoso; pancadas e chuva forte usam chuva-forte.
+function cenario(codigo, temp) {
+  if (codigo === 96 || codigo === 99) return "granizo";
+  if (codigo === 95) return "tempestade";
+  if ((codigo >= 71 && codigo <= 77) || codigo === 85 || codigo === 86) return "neve";
+  if ([65, 67, 81, 82].includes(codigo)) return "chuva-forte";
+  if (codigo >= 51) return "chuvoso";
+  if (codigo === 48 || (codigo <= 2 && temp <= 3)) return "geada";   // céu aberto e até 3°: condição típica de geada
+  if (codigo === 45) return "neblina";
+  return codigo === 3 ? "nublado" : codigo === 2 ? "parcial" : codigo <= 1 ? "ensolarado" : "parcial";
 }
 // Noite = antes do nascer ou depois do pôr do sol de hoje ("05h15" / "18h50").
 function ehNoite(a, nascer, ocaso) {
@@ -289,9 +366,14 @@ function renderizarTemperatura(ch) {
 }
 
 // ---------- avisos (lista no estilo de tarefas) ----------
-function renderizarAvisos(lista) {
+function renderizarAvisos(avisos, estado = "ok") {
   const el = $("avisos");
-  const corpo = !lista.length
+  const lista = avisos || [];
+  // Sem resposta do INMET não dá para afirmar que está tranquilo.
+  const semConsulta = estado !== "ok", esperando = estado === "consultando";
+  const falha = `<div class="linha-aviso calma"><span class="marca">${icone("alerta")}</span>
+      <div class="linha-texto">${esperando ? "Consultando os avisos…" : "Não consegui consultar os avisos agora"}<small>${lista.length ? "mostrando os últimos recebidos" : esperando ? "aguardando a resposta do INMET" : "o INMET não respondeu; puxe a tela para tentar de novo"}</small></div></div>`;
+  const corpo = semConsulta && !lista.length ? falha : (semConsulta ? falha : "") + (!lista.length
     ? `<div class="linha-aviso calma">
          <span class="marca ok">${icone("check")}</span>
          <div class="linha-texto">Nenhum aviso ativo</div>
@@ -311,7 +393,7 @@ function renderizarAvisos(lista) {
           ${instr.length ? `<br><strong>O que fazer:</strong><ul>${instr.map((i) => `<li>${esc(i)}</li>`).join("")}</ul>` : ""}
         </div>
       </details>`;
-    }).join("");
+    }).join(""));
   el.innerHTML = `
     <div class="cartao">
       <div class="cabeca"><span class="titulo-cartao">Avisos do INMET</span>
@@ -322,31 +404,24 @@ function renderizarAvisos(lista) {
 
 // ---------- agora (solto, sem cartão), ao longo do dia, anéis e detalhes ----------
 function renderizarPrevisao(prev, ch) {
-  const datas = Object.keys(prev).sort((a, b) => dataBR(a) - dataBR(b));
-  const primeira = datas[0];
-  const hoje = prev[primeira];
-  const base = hoje.manha || hoje.tarde || hoje.noite || hoje;
+  const d = diaDaPrevisao(prev), { base, atual, max, min, data } = d;
   const a = agoraBR();
-  const atual = hoje[periodoAtual(a.h)] || base;
-  const periodos = ["manha", "tarde", "noite"].filter((p) => hoje[p]);
-  const ps = periodos.map((p) => hoje[p]);
-  const max = ps.length ? Math.max(...ps.map((p) => p.temp_max)) : base.temp_max;
-  const min = ps.length ? Math.min(...ps.map((p) => p.temp_min)) : base.temp_min;
+  const periodos = ["manha", "tarde", "noite"].filter((p) => d[p]);
 
   const chances = (ch?.chance || []).filter((v) => v != null);
   const chance = chances.length ? Math.max(...chances) : null;
   const total = ch?.mm?.length ? ch.mm.reduce((x, y) => x + y, 0) : null;
-  const umidade = Number(base.umidade_max);
-  aplicarFundo(cenario(atual.resumo), ehNoite(a, base.nascer, base.ocaso));
+  const umidade = base.umidade_max;
+  aplicarFundo(cenario(atual.codigo, atual.temp), ehNoite(a, base.nascer, base.ocaso));
 
-  $("dia-sub").textContent = `${primeira.slice(0, 5)} · ${(base.dia_semana || "").split("-")[0]} · ${cidade?.nome || ""}`;
+  $("dia-sub").textContent = `${data.slice(0, 5)} · ${(base.dia_semana || "").split("-")[0]} · ${cidade?.nome || ""}`;
   $("agora").innerHTML = `
     <a class="agora-solto agora-link" href="#dia" aria-label="Abrir os detalhes de hoje">
-      <div class="agora-data">${esc(primeira.slice(0, 5))} · ${esc((base.dia_semana || "Hoje").split("-")[0])}
-        <span class="agora-periodo">${NOMES_PERIODO[periodoAtual(a.h)] || ""}</span></div>
+      <div class="agora-data">${esc(data.slice(0, 5))} · ${esc((base.dia_semana || "Hoje").split("-")[0])}
+        <span class="agora-periodo">Agora</span></div>
       <div class="agora-meio">
-        <img src="${esc(atual.icone)}" alt="">
-        <div class="agora-temp">${atual.temp_max}°</div>
+        ${svgCeu(atual.ic, atual.sol)}
+        <div class="agora-temp">${atual.temp}°</div>
       </div>
       <div class="agora-resumo">${esc(atual.resumo)}</div>
       <div class="agora-mm"><span>Máx <strong>${max}°</strong></span><span>Mín <strong>${min}°</strong></span></div>
@@ -357,14 +432,14 @@ function renderizarPrevisao(prev, ch) {
     <div class="cartao">
       <div class="cabeca"><span class="titulo-cartao">Ao longo do dia</span></div>
       ${periodos.length ? `<div class="periodos">${periodos.map((p) => {
-        const x = hoje[p];
-        return `<div class="periodo${x === atual ? " atual" : ""}">
+        const x = d[p], [desc, ic] = tempoOMM(x.codigo, x.sol);
+        return `<div class="periodo${p === periodoAtual(a.h) ? " atual" : ""}">
           <div class="nome">${NOMES_PERIODO[p]}</div>
-          <img src="${esc(x.icone)}" alt="">
-          <div class="temp">${x.temp_max}° <span>${x.temp_min}°</span></div>
-          <div class="resumo">${esc(x.resumo)}</div>
+          ${svgCeu(ic, x.sol)}
+          <div class="temp">${x.max}° <span>${x.min}°</span></div>
+          <div class="resumo">${esc(desc)}</div>
         </div>`;
-      }).join("")}</div>` : `<div>${esc(base.resumo)}</div>`}
+      }).join("")}</div>` : `<div>${esc(atual.resumo)}</div>`}
     </div>`;
 
   const anel = (titulo, valor, rotulo, classe) => `
@@ -377,11 +452,11 @@ function renderizarPrevisao(prev, ch) {
     </div>`;
   $("aneis").innerHTML = `<div class="dupla">
     ${anel("Chance de chuva", chance, "máxima hoje", "")}
-    ${anel("Umidade", Number.isFinite(umidade) ? umidade : null, `máxima · mín ${esc(base.umidade_min)}%`, "anel-quente")}
+    ${anel("Umidade", umidade, `máxima · mín ${base.umidade_min ?? "–"}%`, "anel-quente")}
   </div>`;
 
   const blocos = [
-    ["vento", esc(base.int_vento), `Vento ${esc(base.dir_vento)}`],
+    ["vento", base.vento == null ? "–" : `até ${Math.round(base.vento)} km/h`, base.direcao == null ? "Vento" : `Vento ${RUMOS[rumo(base.direcao)]}`],
     ["chuva", total == null ? "–" : `${mmBR(total)} mm`, "Chuva hoje"],
   ];
   $("detalhes").innerHTML = `
@@ -418,7 +493,8 @@ const DESENHO_TEMPO = {
   trovoada: NUVEM(0) + '<path class="t-raio" d="M12.5 16 10.5 19.5h3L11.5 23"/>',
   neve: NUVEM(0) + '<path class="t-gota" d="M9 19.5h.1M12 21h.1M15 19.5h.1M10.5 22h.1M13.5 22h.1"/>',
 };
-const tempoOMM = (c) => TEMPO_OMM[c] || ["Sem descrição", "nuvem"];
+// De noite não se fala em sol: "Predomínio de sol" vira "Poucas nuvens".
+const tempoOMM = (c, sol = true) => (!sol && c === 1 ? ["Poucas nuvens", "sol"] : TEMPO_OMM[c] || ["Sem descrição", "nuvem"]);
 // Cor da temperatura (frio azul -> quente laranja), para as barras de mínima a máxima.
 const CORES_TEMP = [[5, [77, 159, 239]], [15, [99, 196, 196]], [22, [166, 214, 114]], [28, [255, 191, 105]], [34, [255, 122, 69]]];
 function corTemp(t) {
@@ -498,6 +574,8 @@ function desenhoCeu(ic, dia) {
   if (ic === "pancadas") return DESENHO_TEMPO.pancadas.replace(SOL_PEQ, DESENHO_LUA_PEQ);
   return DESENHO_TEMPO[ic];
 }
+
+const svgCeu = (ic, dia, cls = "ceu") => `<svg class="q-ico ${cls}" viewBox="0 0 24 24" aria-hidden="true">${desenhoCeu(ic, dia)}</svg>`;
 
 async function abrirHorasDoDia(det) {
   const caixa = det.querySelector(".q-horas");
@@ -583,7 +661,7 @@ function desenharHorasDoDia(caixa, horas, data) {
     const h = horas.find((k) => k.hora === hh);
     if (!h) return;
     mira.setAttribute("x1", x(hh)); mira.setAttribute("x2", x(hh)); mira.setAttribute("visibility", "visible");
-    dica.innerHTML = `<strong>${hh}h</strong> · ${esc(tempoOMM(h.codigo)[0])}<br>${r(h.temp)}° · ${mmBR(h.mm)} mm${h.chance != null ? ` · chance ${h.chance}%` : ""}`;
+    dica.innerHTML = `<strong>${hh}h</strong> · ${esc(tempoOMM(h.codigo, h.dia)[0])}<br>${r(h.temp)}° · ${mmBR(h.mm)} mm${h.chance != null ? ` · chance ${h.chance}%` : ""}`;
     dica.hidden = false;
     const fx = (x(hh) / L) * b.width;
     dica.style.left = Math.max(0, Math.min(b.width - dica.offsetWidth, fx - dica.offsetWidth / 2)) + "px";
